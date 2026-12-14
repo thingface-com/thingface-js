@@ -1,0 +1,1602 @@
+/**
+ * The page's side of devui-web.1 (spec §12 and §12.1 of devui-1.md; scope §7.5 and §7.6), served at /_devui/v1.js.
+ *
+ * F1: WELCOME (role, canSend, pseudonym, presence and the device's limits), EVENT (`presence`, `update`), TOKEN
+ * renewal through a token getter, PING after 30 s without sending and a reconnection after 75 s without a frame of the
+ * relay, GOAWAY, and the tab's close codes. A relay of the F0 sends no WELCOME: without one shortly after the open,
+ * the lib runs as in the F0 (the device is the first label of the page's host, the development secret comes in the
+ * page's fragment `#t=...`, and the device's absence comes as ERROR 4503 with id 0, P28).
+ * Errors are codes, never text.
+ *
+ * The connection of the F1 (T10.1, scope §7.3): without the F0's secret, the lib reads `/_devui/env`, says
+ * `devui:hello` to `window.parent` (only to the portals the env lists), takes a MessageChannel port only from one of them
+ * and only from `window.parent`, asks the token through the port (`devui:token`), changes it for a ticket at
+ * `POST /_devui/ticket` and opens the WebSocket with the ticket. The ticket's refusals are the close reasons (403
+ * `revoked`, 410 `unlinked`, 451 `blocked`, a 401 twice `logout`, and a 429 `session_limit`: the plan's ceiling of tabs
+ * on the device, which the lib does not retry, decision of 15/10, T2.3); the others reconnect with backoff. The token
+ * is reused while it is younger than 4 min; an older one is asked again before the ticket.
+ *
+ * A tab hidden for 5 min (scope §7.5, proposal) closes its connection and stops dialing: the state is `reconnecting`
+ * (no cloud, and it will come back), with no close reason, and what was pending fails with OFFLINE. As the page is
+ * shown again (`visibilitychange`), the lib opens at once, with a ticket of its own (never before an attempt the
+ * server's RETRY_AFTER_MS pushed back); a timer the browser held back past the 5 min counts as run.
+ *
+ * The page runs in an opaque origin (decision of 16/10, "UIs de placa sem cookies": the relay's CSP `sandbox` without
+ * `allow-same-origin`), where cookies, localStorage, sessionStorage, IndexedDB and the Cache Storage throw. What the
+ * page wants to keep it asks the portal through the same port (`s.storage`: `devui:storage`, spec §12.1), and the
+ * portal keeps it in its own browser storage, for this user and this device only, up to 64 KiB. Its hello still goes
+ * only to the portals the env lists: the target origin names the parent, whatever the page's own origin is.
+ *
+ * The other way (decision of 15/10, spec §12.1): when the channel closes for a revocation (4403 `revoked`, 4410
+ * `unlinked`, 4451 `blocked`, or the ticket refused for the same reason on reconnecting: 403, 410, 451), the lib tells
+ * the frame through the port (`devui:closed` with the close code), so the portal re-checks the access at once instead
+ * of waiting for its next poll (the frame then leaves in ~2 s, T14.3). And when the relay closes with 4401 (the
+ * channel's token expired or was invalidated, as by the tokens' switch, T7.4), the lib tells the frame the same way
+ * (`devui:closed` with 4401), and still asks for a fresh token: the portal reloads the frame once, and a second 4401
+ * right after says the session expired, with no loop (decision of 15/10, DP38 (8)). A ticket refused with 401 twice
+ * (the login expired) tells the frame the same 4401, and the lib closes with `logout` (decision of 15/10, night).
+ *
+ * The vault mode (spec §12.1 and §13i, proposal P79, F3 T8.3): when the portal's first message on the port is
+ * `devui:vault` (exactly that), the port is the channel: no token, no ticket, and `devui:open` in the place of the
+ * WebSocket (`devui:opened`, `devui:frame`, `devui:close` back). The portal's frame runs the handshake and encrypts
+ * (src/vault.ts, which this file never imports); the reconnection, the backoff and the close codes stay the lib's. The
+ * first token asked goes before the lib reads the `devui:vault` already waiting on the port, and gets no answer.
+ *
+ * The user's preferences (T22.4, spec §12.1): the locale, the theme and the time zone (IANA) come with each token, and
+ * again as `devui:user` with the three when one changes with the page open, only through the port the token came by;
+ * `on('user')` fires only when one of them changed. In the vault mode there is no token: the portal sends a
+ * `devui:user` by the vault's port right after the `devui:vault`, and at each change. In the local mode, the board's
+ * env brings the locale and the time zone of its owner's account.
+ */
+
+import { encodeHeader, encodeTlv, HDR_SIZE } from "./protocol.ts";
+import { appDevices, F, T, WebReceiver } from "./rx.ts";
+
+// TLVs of the browser leg (spec §4.1); the frame types and flags come from the receiver (rx.ts).
+const TLV_MAX_RX_FRAME = 0x20;
+const TLV_MAX_RX_MSG = 0x21;
+const TLV_MAX_TX_MSG = 0x23;
+const TLV_BUNDLE_HASH = 0x30;
+const TLV_PING_INTERVAL_S = 0x51;
+const TLV_PONG_TIMEOUT_S = 0x52;
+const TLV_ROLE = 0x60;
+const TLV_USER_PSEUDONYM = 0x61;
+const TLV_REASON = 0x64;
+const TLV_ACK_LEVEL = 0x71;
+const TLV_ERROR_CODE = 0x72;
+const TLV_RETRY_AFTER_MS = 0x73;
+const TLV_RECONNECT_WITHIN_MS = 0x75;
+const TLV_CAN_SEND = 0x77;
+const TLV_PRESENCE = 0x78;
+const TLV_SINCE_MS = 0x79;
+const TLV_EVENT_KIND = 0x7a;
+const TLV_PROTO_RANGE = 0x7b;
+const TLV_TOKEN_VALUE = 0x7c;
+const TLV_SERVER_TIME_MS = 0x03;
+const TLV_LAST_STATE_AT_MS = 0x7d;
+const TLV_LAST_STATE = 0x7e;
+const TLV_LAST_STATE_FLAGS = 0x7f;
+const TLV_APP_DEVICES = 0x83;
+
+/** Until WELCOME carries the device's limits: the smallest the SDK accepts (spec §7.4). */
+const DEFAULT_MAX_FRAME = 1024;
+const DEFAULT_MAX_MSG = 4096;
+const REQUEST_TIMEOUT_MS = 10_000;
+const FIRST_RETRY_MS = 2_000;
+const RETRY_CEIL_MS = 120_000;
+/** A connection that lasted this long was healthy: the backoff starts over (mirror of D9). */
+const HEALTHY_MS = 60_000;
+/** A RETRY_AFTER_MS older than this no longer holds the next reconnection. */
+const RETRY_AFTER_TTL_MS = 60_000;
+/** What the device sent before the page listened, kept for the first listener: the newest, up to this (proposal). */
+const EARLY_MAX_BYTES = 64 * 1024;
+/** How long after the open the lib waits for the WELCOME before taking the relay for one of the F0 (proposal). */
+const WELCOME_WAIT_MS = 1_000;
+/** Keepalive defaults, when the WELCOME does not bring PING_INTERVAL_S and PONG_TIMEOUT_S (§12.1). */
+const PING_INTERVAL_S = 30;
+const PONG_TIMEOUT_S = 75;
+/** The token lives 300 s; the lib renews it every ~4 min (scope §7.3, proposal). */
+const TOKEN_RENEW_MS = 240_000;
+/** How long the lib waits for the portal's port and for each token, saying hello again every second (proposal). */
+const PORT_WAIT_MS = 10_000;
+/** A token of the channel (JWS compact, spec §12.1): three base64url parts, up to 1 KiB. */
+const TOKEN_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+/** A portal's origin the env may list: https, or http on the loopback (the simulator's portal, F3 T14.6). */
+const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/;
+/** A tab hidden this long closes, and opens again as it is shown (scope §7.5, proposal). */
+const HIDDEN_MS = 300_000;
+/** How long the lib waits for the portal's answer to each `devui:storage` (proposal). */
+const STORAGE_WAIT_MS = 5_000;
+/** The longest key of `s.storage` (UTF-16 code units; the portal checks the same). */
+const MAX_KEY = 256;
+/** How long the lib waits for the portal's answer to each `devui:db` (the cloud's own deadline is 5 s, §13k.3). */
+const DB_WAIT_MS = 10_000;
+
+/** The device's connection as the page sees it. Open, as `Code`, `CloseReason` and `Role` (decision of 16/10): a later
+ * v1 may add a state, so a page that switches over it keeps a `default`. */
+export type State = "connecting" | "online" | "offline" | "reconnecting" | "closed";
+/** The code of a `DevuiError`. Open: a later v1 may add one (a `default` in a page's switch). */
+export type Code =
+  | "OFFLINE"
+  | "FORBIDDEN"
+  | "TOO_LARGE"
+  | "RATE_LIMITED"
+  | "EXPIRED"
+  | "TIMEOUT"
+  | "CLOSED"
+  | "BAD_FRAME"
+  | "UNAVAILABLE"
+  | "QUOTA"
+  | "INVALID"
+  | "NOT_FOUND";
+/** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
+ * with 429 `session_limit`, the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
+ * and the page may tell the user the plan's limit was reached, and call connect() again later (once another tab
+ * closed). Open: a later v1 may add a reason (a `default` in a page's switch). */
+export type CloseReason = "revoked" | "unlinked" | "blocked" | "logout" | "replaced" | "closed" | "session_limit";
+/** The user's role on the device. Open: a later v1 may add one (a `default` in a page's switch). */
+export type Role = "owner" | "operator" | "reader";
+/** How the page reaches the device: through the cloud relay, or `local`: the board itself serves the page on the LAN or
+ * on its AP (F3 T9.2, spec §13g, P77). */
+export type Transport = "cloud" | "local";
+/** What the device sends: an object (JSON), a string or an ArrayBuffer. */
+export type Message = unknown;
+
+/** `/_devui/env` (scope §7.3); `mode: "local"` from the board itself (F3 T9.2, spec §13g). */
+export interface Env {
+  mode: Transport;
+  portalOrigins: string[];
+}
+
+export interface User {
+  /** The pseudonym of the user for this device and epoch (Q5), in hex; null on a relay of the F0. */
+  id: string | null;
+  role: Role;
+  canSend: boolean;
+  /** From the portal, with T10.1; null until then. */
+  locale: string | null;
+  theme: string | null;
+  /** The account's time zone, an IANA name (`America/Sao_Paulo`), from the portal (T22.4); in the local mode, the one
+   * the board got from its owner's account; null until then (the page then uses the browser's). */
+  timeZone: string | null;
+}
+
+/** The device's presence as the relay last told it (EVENT `presence`, §12.1). */
+export interface Presence {
+  /** ms since 1970 (UTC) since when the presence holds; null when the relay did not say. */
+  since: number | null;
+  /** The §11 code that took the device down, when there is one. */
+  reason: number | null;
+}
+
+export interface Update {
+  /** SHA-256 of the new bundle, in hex. */
+  hash: string | null;
+  /** Its protocol range (`"1"`, `"1-2"`). */
+  range: string | null;
+}
+
+export interface MessageMeta {
+  /** The device marked it as state (STATE flag, D20). */
+  state: boolean;
+}
+
+/** What the page keeps across visits (decision of 16/10, spec §12.1): the portal keeps it in its own browser storage,
+ * for this user and this device (this pairing) only, and clears it when the user leaves the device or logs out. Values
+ * are anything JSON takes; keys are text of 1 to 256 characters; at most 64 KiB per user and device (keys and values
+ * as JSON text in UTF-8). Fails with a DevuiError: `UNAVAILABLE` (no portal's frame, as on a relay of the F0, or the
+ * portal keeps nothing here), `QUOTA` (past the 64 KiB), `INVALID` (a key or a value out of shape), `RATE_LIMITED`
+ * (too many requests waiting) or `TIMEOUT` (the portal did not answer in 5 s). */
+export interface DeviceStorage {
+  /** The value kept under `key`, or `undefined` when there is none. */
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Every key kept, in order. */
+  keys(): Promise<string[]>;
+}
+
+/** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
+export class DevuiError extends Error {
+  readonly code: string;
+  readonly retryAfterMs: number | undefined;
+  constructor(code: string, retryAfterMs?: number) {
+    super(code);
+    this.code = code;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** A value of a record of the account's simple database (P82, spec §13k.4): text (up to 1,024 characters), a number
+ * (a 64-bit integer or a finite decimal), a boolean, or a date (`{"$date": "<ISO 8601 with the offset>"}`; a `Date`
+ * goes as one). */
+export type DbValue = string | number | boolean | Date | { $date: string };
+/** A value as the cloud gives it back (a date always as `{"$date"}`). */
+export type DbStored = string | number | boolean | { $date: string };
+/** A flat record: up to 32 fields named `[a-z][a-z0-9_]{0,31}`, up to 2 KB as JSON. */
+export type DbRecord = Record<string, DbValue>;
+/** The fields to change; `null` removes the field. */
+export type DbSet = Record<string, DbValue | null>;
+/** One field's condition: the operators of §13k.4, and nothing else. */
+export interface DbCondition {
+  eq?: DbValue;
+  ne?: DbValue;
+  gt?: DbValue;
+  gte?: DbValue;
+  lt?: DbValue;
+  lte?: DbValue;
+  in?: DbValue[];
+  exists?: boolean;
+}
+/** `{field: value}` (equal), `{field: {gte: …}}`, combined by `and` and `or`, up to 4 levels and 32 conditions. The
+ * special fields: `ts` (when the cloud kept the record, UTC) and `id`. A date with no time (`"2026-10-01"`) on `ts` or a
+ * date field is midnight in the `tz`. */
+export type DbFilter = { and: DbFilter[] } | { or: DbFilter[] } | { [field: string]: DbValue | DbCondition };
+/** A kept record: its `id` (24 hex digits), its `ts` (ISO) and its fields. */
+export type DbRow = { id: string; ts: string; [field: string]: DbStored };
+export interface DbFindOptions {
+  filter?: DbFilter;
+  /** One field: 1 ascending, -1 descending; default `{ts: 1}`. */
+  sort?: Record<string, 1 | -1>;
+  /** 1 to 100; default 50. */
+  limit?: number;
+  /** The `cursor` of the page before. */
+  cursor?: string | null;
+  /** An IANA time zone (`America/Sao_Paulo`) for the dates of the filter; default UTC. */
+  tz?: string;
+}
+export interface DbFound {
+  records: DbRow[];
+  /** The next page's, or null on the last one. */
+  cursor: string | null;
+}
+/** One calculation: a field's sum, average, least or greatest, or the count. */
+export type DbCalc = { sum: string } | { avg: string } | { min: string } | { max: string } | { count: true };
+export interface DbAggregateOptions {
+  filter?: DbFilter;
+  /** None (one group), a field, `day`, `week` (from Monday) or `month` (in the `tz`); on the owner's page also `device`. */
+  groupBy?: string;
+  tz?: string;
+  /** Up to 8, by the name each comes back under. */
+  calc: Record<string, DbCalc>;
+}
+export interface DbAggregated {
+  groups: Array<{ key: DbStored | null; [calc: string]: DbStored | null }>;
+}
+export interface DbInserted {
+  id: string;
+  ts: string;
+}
+export interface DbChanged {
+  matched: number;
+  changed: number;
+  /** More than 1,000 matched: call it again. */
+  more: boolean;
+}
+/** One table of the account's simple database (P82, spec §13k.4), through the portal and the user's session. */
+export interface DbTable {
+  /** `opId` (16 hex digits): the same one again within 24 h gives back the record kept before, not a new one. */
+  insert(record: DbRecord, opts?: { opId?: string }): Promise<DbInserted>;
+  update(id: string, set: DbSet): Promise<{ ok: true }>;
+  updateWhere(filter: DbFilter, set: DbSet): Promise<DbChanged>;
+  delete(id: string): Promise<{ ok: true }>;
+  deleteWhere(filter: DbFilter): Promise<DbChanged>;
+  find(opts?: DbFindOptions): Promise<DbFound>;
+  aggregate(opts: DbAggregateOptions): Promise<DbAggregated>;
+}
+/** `s.db` (P82): the device's records, and under `account` the owning account's (no device). The cloud checks the
+ * user's role and, for a guest, the table's marks; the scope comes from the portal's route, never from the page. */
+export interface DeviceDb {
+  table(name: string): DbTable;
+  readonly account: { table(name: string): DbTable };
+}
+/** One file the board sent to the cloud (spec §13n): kept for `days` days after it arrived. `state` is `stored` (whole,
+ * with a download) or `sending` (still arriving). `sha256` is what the board declared, or null; the dates are ISO, and
+ * `stored_at` and `expires_at` are null while it arrives. */
+export interface StoredFile {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  state: "stored" | "sending";
+  sha256: string | null;
+  created_at: string;
+  stored_at: string | null;
+  expires_at: string | null;
+}
+export interface FileList {
+  /** The newest first, up to 200. */
+  files: StoredFile[];
+  /** Whether this user may delete (the owner and an administrator). */
+  can_delete: boolean;
+  used_bytes: number;
+  quota_bytes: number;
+  /** The ceiling of one file. */
+  max_bytes: number;
+  days: number;
+}
+export interface FileUrl {
+  /** A GET on it answers the file as an attachment, with no session; it lasts `expires_s` seconds. */
+  url: string;
+  expires_s: number;
+  name: string;
+  size: number;
+  sha256: string | null;
+}
+/** `s.files` (spec §13n.5): the files this device sent to the cloud, through the portal and the user's session. Every
+ * role that opens the device lists and downloads; the owner and an administrator delete. Fails with a DbError, as
+ * `s.db`: NOT_FOUND for a file that expired, was deleted or is still arriving. */
+export interface DeviceFiles {
+  list(): Promise<FileList>;
+  /** A fresh address of `id`, to show, to copy or to open in another tab (`window.open`, which the portal asks the
+   * user about). The page itself cannot fetch it nor navigate to it: the frame only reaches its own host. */
+  url(id: string): Promise<FileUrl>;
+  /** Starts the browser's download of `id`: the portal starts it, with no new tab and no question. */
+  download(id: string): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+/** What `s.db` fails with: `error` is the cloud's name (`invalido`, `proibido`, `nao_existe`, `cota`, `limite`,
+ * `indisponivel`, `grande_demais`, or another of the portal's api), `field` the path it refused, `why` its text (for
+ * the developer, never for the screen), `status` the HTTP status (0: no answer: no portal's frame, TIMEOUT, or a
+ * request that is not JSON). `code`: INVALID, FORBIDDEN, NOT_FOUND, QUOTA, TOO_LARGE, RATE_LIMITED (with
+ * `retryAfterMs`), UNAVAILABLE or TIMEOUT. */
+export class DbError extends DevuiError {
+  readonly error: string;
+  readonly field: string | undefined;
+  readonly why: string;
+  readonly status: number;
+  constructor(code: string, error: string, status: number, why = "", field?: string, retryAfterMs?: number) {
+    super(code, retryAfterMs);
+    this.error = error;
+    this.field = field;
+    this.why = why;
+    this.status = status;
+  }
+}
+
+const CODES: Record<number, Code> = {
+  4400: "BAD_FRAME",
+  4404: "OFFLINE", // the tab has no session on the device yet: for the page, the device is not there
+  4405: "FORBIDDEN",
+  4408: "EXPIRED",
+  4413: "TOO_LARGE",
+  4429: "RATE_LIMITED",
+  4503: "OFFLINE",
+};
+/** Close codes after which the lib stops, and the reason it gives (§12.1). 4401 asks for a token first. */
+const FINAL: Record<number, CloseReason> = { 4403: "revoked", 4409: "replaced", 4410: "unlinked", 4451: "blocked" };
+const ROLES: Record<number, Role> = { 1: "owner", 2: "operator", 3: "reader" };
+
+export interface ConnectOptions {
+  /** base32 device_id; default: the first label of location.hostname. */
+  device?: string;
+  /** F0: the development secret; default: `t` in location.hash. */
+  token?: string;
+  /** Gives a fresh token of the channel: the lib renews with it every ~4 min, and asks it again after a 4401. A
+   * null, an empty string or a rejection after a 4401 closes with `logout`. With T10.1, the portal's port. */
+  getToken?: () => string | null | Promise<string | null>;
+  /** default: ws(s)://<location.host>/_devui/ws */
+  url?: string;
+  /** Until the WELCOME: the device's MAX_RX_FRAME and MAX_RX_MSG (default 1,024 and 4,096 B). */
+  maxFrame?: number;
+  maxMsg?: number;
+  /** @internal Injected in the tests. */
+  WebSocket?: new (url: string, protocols: string) => WebSocketLike;
+  /** @internal */
+  random?: () => number;
+  /** @internal */
+  welcomeMs?: number;
+  /** @internal Called when the lib stops for good, with the reason; connect() uses it to tell the frame, through the
+   * port, that the channel closed for a revocation (`devui:closed`), so the portal re-checks the access at once. */
+  onStop?: (reason: CloseReason) => void;
+  /** @internal Called with each close code of the relay, before the lib acts on it; connect() uses it to tell the
+   * frame of a 4401 (`devui:closed`), so the portal reloads it once (DP38 (8)). */
+  onClose?: (code: number) => void;
+  /** @internal The page's fetch and window (the portal's port), injected in the tests. */
+  fetch?: (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; cache?: "no-store"; credentials?: "omit" | "same-origin" }) => Promise<{ ok: boolean; status: number; headers: { get(n: string): string | null }; json(): Promise<unknown> }>;
+  /** @internal */
+  window?: WindowLike;
+  /** @internal The page's document (its visibility), injected in the tests. */
+  document?: DocLike;
+  /** @internal The portal's port once it came (connect() sets it): `s.storage` goes through it. */
+  storagePort?: () => Promise<PortLike | null>;
+  /** @internal How long `s.storage` waits for the portal (5 s). */
+  storageMs?: number;
+  /** @internal How long `s.db` waits for the portal (10 s). */
+  dbMs?: number;
+}
+
+/** @internal The part of the document the lib uses: whether the page is hidden, and when that changes. */
+export interface DocLike {
+  hidden: boolean;
+  addEventListener(type: "visibilitychange", fn: () => void): void;
+  removeEventListener(type: "visibilitychange", fn: () => void): void;
+}
+
+/** @internal The part of the window the lib uses: its parent and the messages that come to it. */
+export interface WindowLike {
+  parent: unknown;
+  addEventListener(type: "message", fn: (ev: PortalMessage) => void): void;
+  removeEventListener(type: "message", fn: (ev: PortalMessage) => void): void;
+}
+
+/** @internal */
+export interface PortalMessage {
+  source: unknown;
+  origin: string;
+  data: unknown;
+  ports: readonly PortLike[];
+}
+
+/** @internal A MessagePort. */
+export interface PortLike {
+  postMessage(m: unknown): void;
+  addEventListener(type: "message", fn: (ev: { data: unknown }) => void): void;
+  removeEventListener(type: "message", fn: (ev: { data: unknown }) => void): void;
+  start?(): void;
+  /** The vault mode (P79): the portal said `devui:vault`, and this port is the channel. */
+  vault?: boolean;
+}
+
+/** @internal What a connection attempt needs: the URL of the WebSocket (or the channel itself: the portal's port, in the
+ * vault mode), or a stop, or a wait (ms; 0 = backoff). */
+type Dialed = { url: string | WebSocketLike } | { stop: CloseReason } | { wait: number };
+
+/** @internal The part of the browser's WebSocket the lib uses. */
+export interface WebSocketLike {
+  binaryType: string;
+  readyState: number;
+  onopen: ((ev: unknown) => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onclose: ((ev: { code: number }) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  send(data: Uint8Array): void;
+  close(code?: number): void;
+}
+
+interface Pending {
+  resolve: (v: Message) => void;
+  reject: (e: DevuiError) => void;
+  level: number; // 1: the relay took it; 2: the device's callback got it; 0: a request, waits for the reply
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+type Handler = (...args: never[]) => void;
+type Tlvs = Map<number, Uint8Array>;
+
+/** Takes `locale`, `theme` and `time_zone` of `m` into `d.user`, each only when valid (one out of shape, null or absent
+ * keeps the one before; with `keep` false, as the board's env, it is null), and fires `user` when one of the three
+ * changed, the first value after null too (T22.4, spec §13l.4). */
+let takeUser: (d: Device, m: Record<string, unknown>, keep: boolean) => void;
+
+/** An IANA time zone the browser knows (spec §13l.2 and §13l.4): up to 64 characters, the syntax of `TIME_ZONE`
+ * (parts split by `/`, each beginning with a letter: never an offset such as `+03:00`, which the newer engines take
+ * too), and a name `Intl.DateTimeFormat` takes. */
+const zoneOk = (z: unknown): z is string => {
+  if (typeof z !== "string" || z.length > 64 || !/^[A-Za-z][\w+-]*(\/[A-Za-z][\w+-]*)*$/.test(z)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export class Device {
+  state: State = "connecting";
+  /** D20: the device's last state and when it reached the cloud (ms since 1970, the cloud's clock, never the browser's
+   * alone). At the open, the one the cloud kept, in the products that keep it (F2); null without it. Then each message
+   * the device marks as state, as it comes, also in the products that keep none (DP23). */
+  readonly lastKnown: { data: Message; at: number } | null = null;
+  /** F0: every tab with the development secret is the owner (D19); the WELCOME says it in the F1. */
+  user: User = { id: null, role: "owner", canSend: true, locale: null, theme: null, timeZone: null };
+  presence: Presence = { since: null, reason: null };
+  /** Why the lib closed for good; null while it runs. */
+  closeReason: CloseReason | null = null;
+  readonly transport: Transport = "cloud";
+  /** On an app's page (F3 T10.3, spec §13d): the aliases of its devices the token reached, in order; empty on a
+   * device's page. */
+  readonly devices: readonly string[] = [];
+  /** What the page keeps across visits, through the portal (decision of 16/10). */
+  readonly storage: DeviceStorage;
+  /** The account's simple database, through the portal (P82). */
+  readonly db: DeviceDb;
+  /** The files this device sent to the cloud, through the portal (spec §13n). */
+  readonly files: DeviceFiles;
+
+  #opts: Required<Pick<ConnectOptions, "maxFrame" | "maxMsg" | "random" | "welcomeMs">> & ConnectOptions;
+  #dial: (token: string) => Dialed | Promise<Dialed>;
+  #token: string;
+  /** The attempt in flight: a dial that ends after a newer one, or after close(), is dropped. */
+  #dialing = 0;
+  /** The `device` field of the frame: 0 until the F3 (§12). */
+  #dev = 0;
+  #ws: WebSocketLike | null = null;
+  #handlers = new Map<string, Set<Handler>>();
+  #pending = new Map<number, Pending>();
+  #nextId = 1;
+  #attempt = 0;
+  #retryAfter = { ms: 0, at: 0 };
+  #openedAt = 0;
+  /** The reconnection timer, and the timers of the current connection (WELCOME, keepalive, token, GOAWAY). */
+  #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Per connection: 0 waits for the WELCOME, 1 a relay of the F0, 2 of the F1. */
+  #hello = 0;
+  #maxFrame = 0;
+  #maxMsg = 0;
+  #pingMs = PING_INTERVAL_S * 1000;
+  #pongMs = PONG_TIMEOUT_S * 1000;
+  #lastTx = 0;
+  #lastRx = 0;
+  /** When the GOAWAY told the lib to come back; 0 without one. */
+  #goaway = 0;
+  /** The cloud's clock minus the browser's, from the WELCOME's SERVER_TIME_MS (0 without it: a relay of the F1). */
+  #skew = 0;
+  /** The bundle the page was opened with, from the first WELCOME. */
+  #bundle: string | null = null;
+  #range: string | null = null;
+  /** Checks each frame of the relay (§3.4) and reassembles by (`device`, REPLY), up to 64 KB (§7.3, §12, P12). */
+  #rcv = new WebReceiver();
+  #settled: (() => void) | null;
+  /** Messages that came before the first `on('message')` (the F0's wait for the WELCOME; the state the device sends as
+   * the session opens), in order, with their size; null once a listener took them. */
+  #early: [Message, MessageMeta, number][] | null = [];
+  #earlyBytes = 0;
+  #doc: DocLike | undefined;
+  /** Since when the page is hidden (0: shown), the timer of the 5 min, and whether the lib closed for it. */
+  #hiddenAt = 0;
+  #hideTimer: ReturnType<typeof setTimeout> | undefined;
+  #parked = false;
+  /** When the scheduled reconnection was due: a tab shown before it (a server's RETRY_AFTER_MS) waits for the rest. */
+  #reopenAt = 0;
+  #vis = (): void => this.#visibility();
+  /** An app's page (§13d): on each device of it, the app's own Device, whose connection it uses; null on the app's. */
+  #root: Device | null = null;
+  /** On the app's own Device: its devices by alias, and by the `device` field of this connection. */
+  #kids = new Map<string, Device>();
+  #byIndex = new Map<number, Device>();
+  /** The devices of an app's WELCOME still without theirs: connect() resolves once each one has its role (§13d). */
+  #faltam = 0;
+  /** The app's own Device, once its WELCOME came (§13d): it has no device to send to, with devices linked or none. */
+  #isApp = false;
+
+  static {
+    takeUser = (d, m, keep) => {
+      const u = d.user;
+      const l = m.locale;
+      const z = m.time_zone;
+      const n = {
+        ...u,
+        locale: typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) ? l : keep ? u.locale : null,
+        theme: m.theme === "light" || m.theme === "dark" ? m.theme : keep ? u.theme : null,
+        timeZone: zoneOk(z) ? z : keep ? u.timeZone : null,
+      };
+      if (n.locale !== u.locale || n.theme !== u.theme || n.timeZone !== u.timeZone) d.#emit("user", (d.user = n));
+    };
+  }
+
+  /** @internal Use connect(). With `root`, one device of an app's page (§13d): no connection of its own. */
+  constructor(dial: (token: string) => Dialed | Promise<Dialed>, token: string, opts: ConnectOptions, settled: () => void, root?: Device) {
+    this.#dial = dial;
+    this.#token = token;
+    this.#opts = { maxFrame: DEFAULT_MAX_FRAME, maxMsg: DEFAULT_MAX_MSG, random: Math.random, welcomeMs: WELCOME_WAIT_MS, ...opts };
+    this.#settled = settled;
+    this.storage = root?.storage ?? storageOf(opts.storagePort, opts.storageMs ?? STORAGE_WAIT_MS);
+    this.db = root?.db ?? dbOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS);
+    this.files = root?.files ?? filesOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS);
+    if (root) {
+      this.#root = root;
+      this.#maxFrame = this.#opts.maxFrame;
+      this.#maxMsg = this.#opts.maxMsg;
+      return;
+    }
+    this.#doc = opts.document ?? (globalThis as { document?: DocLike }).document;
+    this.#doc?.addEventListener("visibilitychange", this.#vis);
+    this.#open();
+    this.#visibility(); // a page opened hidden counts from now
+  }
+
+  on(ev: "state", fn: (s: State) => void): () => void;
+  on(ev: "message", fn: (data: Message, meta: MessageMeta) => void): () => void;
+  on(ev: "update", fn: (u: Update) => void): () => void;
+  /** The locale, the theme or the time zone of `user` changed (the portal's `devui:user`, a new token, or the board's
+   * env in the local mode); never for the same three again. */
+  on(ev: "user", fn: (u: User) => void): () => void;
+  on(ev: string, fn: Handler): () => void {
+    let set = this.#handlers.get(ev);
+    if (!set) this.#handlers.set(ev, (set = new Set()));
+    set.add(fn);
+    const early = ev === "message" ? this.#early : null;
+    if (early) {
+      // the first listener gets what came before it, in order, right after it is in place
+      this.#early = null;
+      queueMicrotask(() => {
+        for (const [data, meta] of early) this.#call(fn, data, meta);
+      });
+    }
+    return () => set.delete(fn);
+  }
+
+  /** Resolves when the relay takes it or, with `ack: 'device'`, when the device's callback gets it (D8), else TIMEOUT
+   * after `timeout` (10 s): a device that never answers must not leave the page waiting for good. No queue. */
+  send(data: Message, opts: { ack?: "relay" | "device"; timeout?: number } = {}): Promise<void> {
+    const device = opts.ack === "device";
+    return this.#out(data, device ? F.ACK_REQ : 0, device ? 2 : 1, device ? (opts.timeout ?? REQUEST_TIMEOUT_MS) : undefined)
+      .then(() => undefined);
+  }
+
+  /** The device's answer, or TIMEOUT. */
+  request(data: Message, opts: { timeout?: number } = {}): Promise<Message> {
+    return this.#out(data, F.REQUEST, 0, opts.timeout ?? REQUEST_TIMEOUT_MS);
+  }
+
+  /** On an app's page (F3 T10.3, spec §13d): the device of `alias`, with this same shape; null for an alias the token
+   * did not reach (no link of its owner, or the link revoked) and on a device's page. */
+  device(alias: string): Device | null {
+    return this.#kids.get(alias) ?? null;
+  }
+
+  close(): void {
+    this.#stop("closed");
+  }
+
+  /** An exception in the app's handler never breaks the lib: it goes to the console as an uncaught error. */
+  #emit(ev: string, ...args: unknown[]): void {
+    for (const fn of this.#handlers.get(ev) ?? []) this.#call(fn, ...args);
+  }
+
+  #call(fn: Handler, ...args: unknown[]): void {
+    try {
+      (fn as (...a: unknown[]) => void)(...args);
+    } catch (e) {
+      if (typeof globalThis.reportError === "function") globalThis.reportError(e);
+      else console.error(e);
+    }
+  }
+
+  #setState(s: State): void {
+    if (this.state === s) return;
+    this.state = s;
+    this.#emit("state", s);
+  }
+
+  #at(name: string, ms: number, fn: () => void): void {
+    if (this.state === "closed") return; // closed from a listener while the lib went on
+    this.#clear(name);
+    this.#timers.set(name, setTimeout(() => {
+      this.#timers.delete(name);
+      fn();
+    }, ms));
+  }
+
+  #clear(name?: string): void {
+    for (const [k, t] of this.#timers) {
+      if (name === undefined || k === name) {
+        clearTimeout(t);
+        this.#timers.delete(k);
+      }
+    }
+  }
+
+  #open(): void {
+    if (this.state === "closed") return; // nor a page shown after it
+    const n = ++this.#dialing;
+    const go = (r: Dialed): void => {
+      if (n !== this.#dialing || this.state === "closed") return;
+      if ("url" in r) this.#connect(r.url);
+      else if ("stop" in r) this.#stop(r.stop);
+      else {
+        if (r.wait) this.#retryAfter = { ms: r.wait, at: Date.now() };
+        this.#setState("reconnecting");
+        this.#backoff(0);
+      }
+    };
+    const r = this.#dial(this.#token);
+    if (r instanceof Promise) r.then(go, () => go({ wait: 0 }));
+    else go(r);
+  }
+
+  #connect(url: string | WebSocketLike): void {
+    const WS = this.#opts.WebSocket ?? (globalThis.WebSocket as unknown as ConnectOptions["WebSocket"]);
+    if (!WS) throw new DevuiError("CLOSED");
+    const ws = typeof url == "string" ? new WS(url, "devui-web.1") : url;
+    ws.binaryType = "arraybuffer";
+    this.#ws = ws;
+    this.#nextId = 1; // ids are per browser connection (§12)
+    this.#rcv = new WebReceiver(); // ids and pieces are per connection
+    this.#hello = 0;
+    this.#goaway = 0;
+    this.#maxFrame = this.#opts.maxFrame;
+    this.#maxMsg = this.#opts.maxMsg;
+    ws.onopen = () => {
+      if (ws !== this.#ws) return; // a socket the lib already left (close(), a newer attempt)
+      this.#openedAt = this.#lastRx = this.#lastTx = Date.now();
+      this.#at("welcome", this.#opts.welcomeMs, () => this.#f0());
+    };
+    ws.onmessage = (ev) => {
+      if (ws === this.#ws && ev.data instanceof ArrayBuffer) this.#in(new Uint8Array(ev.data));
+    };
+    ws.onclose = (ev) => this.#closed(ws, ev.code);
+    ws.onerror = () => {};
+  }
+
+  #settle(): void {
+    this.#settled?.();
+    this.#settled = null;
+  }
+
+  /** No WELCOME: a relay of the F0, which the lib takes as online, as the F0 did. */
+  #f0(): void {
+    if (this.#hello !== 0) return;
+    this.#clear("welcome");
+    this.#hello = 1;
+    this.#setState("online");
+    this.#settle();
+  }
+
+  #closed(ws: WebSocketLike, code: number): void {
+    if (ws !== this.#ws) return;
+    this.#ws = null;
+    if (this.state === "closed") return;
+    this.#opts.onClose?.(code);
+    const goaway = this.#goaway;
+    this.#clear();
+    const get = this.#opts.getToken;
+    const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : undefined);
+    if (reason !== undefined) {
+      this.#stop(reason);
+      return;
+    }
+    this.#away();
+    if (code === 4401 && get) {
+      // the token expired: ask for a fresh one; without it, the user is out (§12.1)
+      const n = this.#dialing;
+      Promise.resolve()
+        .then(get)
+        .catch(() => null)
+        .then((t) => {
+          if (this.state === "closed") return;
+          if (!t) this.#stop("logout");
+          else {
+            this.#token = t;
+            if (n === this.#dialing) this.#backoff(0); // not parked, nor opened again since
+          }
+        });
+      return;
+    }
+    this.#backoff(goaway);
+  }
+
+  /** Reconnects: in the GOAWAY's instant without counting a failure, else with full jitter, first attempt in 0–2 s,
+   * ceiling 120 s, never before a recent RETRY_AFTER_MS (§7.5, mirror of D9); the count starts over only after a
+   * healthy connection, so a close right after each open still backs off. */
+  #backoff(goaway: number): void {
+    const now = Date.now();
+    if (this.#openedAt !== 0 && now - this.#openedAt >= HEALTHY_MS) this.#attempt = 0;
+    this.#openedAt = 0;
+    const retryAfter = now - this.#retryAfter.at <= RETRY_AFTER_TTL_MS ? this.#retryAfter.ms : 0;
+    this.#retryAfter = { ms: 0, at: 0 };
+    let wait: number;
+    if (goaway) wait = Math.max(retryAfter, goaway - now, 0);
+    else {
+      const cap = Math.min(RETRY_CEIL_MS, FIRST_RETRY_MS * 2 ** this.#attempt);
+      wait = Math.max(retryAfter, Math.floor(this.#opts.random() * cap));
+      this.#attempt = Math.min(this.#attempt + 1, 16);
+    }
+    this.#settle();
+    this.#reopenAt = now + wait;
+    this.#at("reopen", wait, () => this.#open());
+  }
+
+  /** No cloud, for now: what was pending fails with OFFLINE (a drop, or a tab hidden for 5 min). */
+  #away(): void {
+    this.#failAll("OFFLINE");
+    this.#setState("reconnecting");
+    for (const k of this.#kids.values()) k.#away();
+  }
+
+  /** Hidden for 5 min: the timer ran, or the page came back after it and the browser had held it (§7.5). */
+  #visibility(): void {
+    clearTimeout(this.#hideTimer); // a new count, or none
+    const now = Date.now();
+    if (this.#doc?.hidden) {
+      this.#hiddenAt ||= now;
+      this.#hideTimer = setTimeout(() => this.#park(), this.#hiddenAt + HIDDEN_MS - now);
+      return;
+    }
+    if (this.#hiddenAt !== 0 && now - this.#hiddenAt >= HIDDEN_MS) this.#park();
+    this.#hiddenAt = 0;
+    if (this.#parked) {
+      this.#parked = false;
+      // at once, the user is back; but never before an attempt the server pushed back
+      if (this.#reopenAt > now) this.#at("reopen", this.#reopenAt - now, () => this.#open());
+      else this.#open();
+    }
+  }
+
+  /** Closes the connection of a tab hidden for 5 min and stops dialing until it is shown: no cloud, not for good. */
+  #park(): void {
+    this.#parked = true;
+    this.#dialing++; // a dial in flight is dropped
+    this.#clear(); // the pending reconnection and the connection's timers
+    const ws = this.#ws;
+    this.#ws = null;
+    ws?.close(1000);
+    this.#away();
+    this.#settle(); // a first dial that never came back: connect() has its answer
+  }
+
+  #stop(reason: CloseReason): void {
+    this.#clear();
+    clearTimeout(this.#hideTimer); // the 5 min's timer dies with it
+    this.#doc?.removeEventListener("visibilitychange", this.#vis);
+    const ws = this.#ws;
+    this.#ws = null;
+    this.closeReason = reason;
+    this.#setState("closed");
+    if (ws && reason === "closed") ws.close(1000);
+    this.#failAll("CLOSED");
+    // tell the frame the channel closed for a revocation (§12.1): the portal re-checks the access at once, so the
+    // frame leaves in ~2 s instead of waiting for its next poll (T14.3). close() and `logout`/`replaced` do not notify
+    // here (a ticket's 401 twice tells the frame 4401 itself, in connect()).
+    if (!this.#root) this.#opts.onStop?.(reason);
+    this.#settle();
+    for (const k of this.#kids.values()) k.#stop(reason);
+  }
+
+  #failAll(code: Code): void {
+    for (const [id, p] of this.#pending) this.#settleId(id, p, new DevuiError(code));
+  }
+
+  #settleId(id: number, p: Pending, err: DevuiError | null, value?: Message): void {
+    this.#pending.delete(id);
+    if (p.timer !== undefined) clearTimeout(p.timer);
+    if (err) p.reject(err);
+    else p.resolve(value);
+  }
+
+  #tx(ws: WebSocketLike, type: number, flags: number, id: number, payload: Uint8Array): void {
+    const f = new Uint8Array(HDR_SIZE + payload.length);
+    f.set(encodeHeader({ type, flags, session: this.#dev, id }), 0);
+    f.set(payload, HDR_SIZE);
+    ws.send(f);
+    (this.#root ?? this).#lastTx = Date.now();
+  }
+
+  #out(data: Message, flags: number, level: number, timeout?: number): Promise<Message> {
+    const root = this.#root ?? this;
+    const ws = root.#ws;
+    // the app's own Device has no device to send to: each of its devices does (§13d)
+    if (this.#isApp) return Promise.reject(new DevuiError("UNAVAILABLE"));
+    // a device of an app's page with no session in this connection (left out at its limit): nowhere to go
+    if (!ws || (this.#root && root.#byIndex.get(this.#dev) !== this) || this.state === "connecting" || this.state === "reconnecting" || this.state === "closed") {
+      return Promise.reject(new DevuiError(this.state === "closed" ? "CLOSED" : "OFFLINE"));
+    }
+    if (!this.user.canSend) return Promise.reject(new DevuiError("FORBIDDEN"));
+    let body: Uint8Array;
+    if (data instanceof ArrayBuffer) body = new Uint8Array(data);
+    else if (ArrayBuffer.isView(data)) body = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    else {
+      body = new TextEncoder().encode(typeof data === "string" ? data : JSON.stringify(data));
+      flags |= F.TEXT;
+    }
+    if (body.length > this.#maxMsg) return Promise.reject(new DevuiError("TOO_LARGE"));
+    const id = root.#nextId++; // ids are per connection, whatever the device (§13d)
+    const room = this.#maxFrame - HDR_SIZE;
+    return new Promise<Message>((resolve, reject) => {
+      const p: Pending = { resolve, reject, level };
+      if (timeout !== undefined) {
+        p.timer = setTimeout(() => this.#settleId(id, p, new DevuiError("TIMEOUT")), timeout);
+      }
+      this.#pending.set(id, p);
+      // pieces by the device's MAX_RX_FRAME, all with the message's id (§7.3, §12); an empty message is one frame
+      let at = 0;
+      do {
+        const n = Math.min(room, body.length - at);
+        const last = at + n >= body.length;
+        this.#tx(ws, T.DATA, flags | (last ? 0 : F.MORE), id, body.subarray(at, at + n));
+        at += n;
+      } while (at < body.length);
+    });
+  }
+
+  #in(buf: Uint8Array): void {
+    this.#lastRx = Date.now();
+    const o = this.#rcv.feed(buf);
+    const h = "header" in o ? o.header : null;
+    const t: Tlvs = new Map(o.kind === "control" ? o.tlvs.map((x) => [x.type, x.value]) : []);
+    // an app's page (§13d): what carries a `device` is that device's; the receiver let only the open ones through
+    const to = h?.session ? this.#byIndex.get(h.session) : this;
+    if (h?.type === T.WELCOME) {
+      if (o.kind !== "control") return; // a WELCOME the receiver refuses is not one: the timer decides
+      if (t.has(TLV_APP_DEVICES)) this.#app(t);
+      else if (to && to !== this) to.#welcome(t);
+      else if (this.#hello !== 2) this.#welcome(t);
+      return;
+    }
+    if (this.#hello === 0) this.#f0(); // the WELCOME is the first frame of a relay of the F1: this one is of the F0
+    if (!h || !to || to.state === "closed") return; // a piece, or a type this version does not know (P7)
+    to.#got(o, h, t);
+  }
+
+  /** What the receiver let through, on the device it is of. */
+  #got(o: ReturnType<WebReceiver["feed"]>, h: { type: number; flags: number; id: number }, t: Tlvs): void {
+    if (o.kind === "deliver") this.#data(h, o.data);
+    else if (o.kind === "error") {
+      // a reply the receiver refused (past the limit, pieces that do not match) fails its request at once with that
+      // code; the receiver refuses the rest of it (§7.3), and without this the request would wait for its timeout
+      const p = this.#pending.get(h.id);
+      if (h.type === T.DATA && h.flags & F.REPLY && p?.level === 0) this.#settleId(h.id, p, new DevuiError(CODES[o.code] ?? `E${o.code}`));
+    } else if (o.kind === "control") {
+      if (h.type === T.ACK) {
+        const level = t.get(TLV_ACK_LEVEL)?.[0] ?? 1;
+        const p = this.#pending.get(h.id);
+        if (p && p.level !== 0 && level >= p.level) this.#settleId(h.id, p, null);
+      } else if (h.type === T.ERROR) {
+        const code = num(t.get(TLV_ERROR_CODE)) ?? 0;
+        const retry = num(t.get(TLV_RETRY_AFTER_MS));
+        if (retry !== undefined) this.#retryAfter = { ms: retry, at: Date.now() };
+        const name = CODES[code] ?? `E${code}`;
+        if (name === "OFFLINE") this.#setState("offline");
+        const p = this.#pending.get(h.id);
+        if (p) this.#settleId(h.id, p, new DevuiError(name, retry));
+      } else if (h.type === T.EVENT) {
+        const kind = num(t.get(TLV_EVENT_KIND));
+        if (kind === 1) this.#presence(t);
+        else if (kind === 2) this.#update(t);
+      } else if (h.type === T.GOAWAY) {
+        // come back at an instant drawn in the window, even if the 1012 arrives first (§12.1, P15)
+        const within = num(t.get(TLV_RECONNECT_WITHIN_MS)) ?? 0;
+        const ws = this.#ws;
+        if (!ws || this.#root) return;
+        const wait = Math.floor(this.#opts.random() * within);
+        this.#goaway = Date.now() + wait;
+        this.#at("goaway", wait, () => {
+          ws.close(1000);
+          this.#closed(ws, 1012);
+        });
+      }
+      // PONG: nothing but the keepalive's clock
+    }
+  }
+
+  /** The receiver checked the required TLVs (ROLE, CAN_SEND, USER_PSEUDONYM, PRESENCE) and every size. On a device of
+   * an app's page, only what is the device's: the connection's keepalive, token and limits are the app's. */
+  #welcome(t: Tlvs): void {
+    this.#hi(t);
+    this.#maxFrame = num(t.get(TLV_MAX_RX_FRAME)) ?? this.#opts.maxFrame;
+    this.#maxMsg = num(t.get(TLV_MAX_RX_MSG)) ?? this.#opts.maxMsg;
+    if (!this.#root) this.#rcv.maxMsg = Math.min(this.#rcv.maxMsg, num(t.get(TLV_MAX_TX_MSG)) ?? Infinity);
+    this.#lastState(t);
+    const hash = t.get(TLV_BUNDLE_HASH);
+    if (this.#bundle === null) {
+      this.#bundle = hash ? hex(hash) : null;
+      this.#range = str(t.get(TLV_PROTO_RANGE));
+    } else if (hash && hex(hash) !== this.#bundle) this.#update(t); // the bundle changed while the lib was away
+    this.#presence(t);
+    const r = this.#root;
+    if (!r) this.#go();
+    else if (r.#faltam > 0 && --r.#faltam === 0) r.#settle();
+  }
+
+  /** What every WELCOME says: the role, the pseudonym and canSend; the keepalive and the cloud's time. */
+  #hi(t: Tlvs): void {
+    this.#clear("welcome");
+    this.#hello = 2;
+    this.user = { ...this.user, id: hex(t.get(TLV_USER_PSEUDONYM) as Uint8Array), role: ROLES[num(t.get(TLV_ROLE)) as number] ?? "reader", canSend: t.get(TLV_CAN_SEND)?.[0] === 1 };
+    this.#pingMs = (num(t.get(TLV_PING_INTERVAL_S)) ?? PING_INTERVAL_S) * 1000;
+    this.#pongMs = (num(t.get(TLV_PONG_TIMEOUT_S)) ?? PONG_TIMEOUT_S) * 1000;
+    const server = num(t.get(TLV_SERVER_TIME_MS));
+    this.#skew = server === undefined ? 0 : server - Date.now();
+  }
+
+  /** The connection is up: connect() has its answer, and the keepalive and the token's renewal run. */
+  #go(): void {
+    this.#settle();
+    this.#beat();
+    this.#renew();
+  }
+
+  /** An app's WELCOME (§13d): the user in the app and its devices, each a Device of the page kept across connections
+   * (an alias the token no longer reaches closes with `unlinked`); the ones left out at their limit wait offline. */
+  #app(t: Tlvs): void {
+    this.#hi(t);
+    const list = appDevices(t.get(TLV_APP_DEVICES) as Uint8Array) ?? [];
+    this.#byIndex.clear();
+    const seen = new Set<string>();
+    list.forEach(([st, alias], i) => {
+      seen.add(alias);
+      let k = this.#kids.get(alias);
+      if (!k) this.#kids.set(alias, (k = new Device(this.#dial, "", this.#opts, () => {}, this)));
+      k.#dev = i + 1;
+      if (st === 0) this.#byIndex.set(i + 1, k);
+      else k.#setState("offline");
+    });
+    for (const [alias, k] of this.#kids) {
+      if (!seen.has(alias)) {
+        this.#kids.delete(alias);
+        k.#stop("unlinked");
+      }
+    }
+    (this as { devices: readonly string[] }).devices = list.map(([, a]) => a);
+    this.#isApp = true;
+    this.#setState("online");
+    // connect() waits for each open device's WELCOME, which comes right after this one (never more than 1 s)
+    this.#faltam = this.#byIndex.size;
+    this.#beat();
+    this.#renew();
+    if (this.#faltam === 0) this.#settle();
+    else this.#at("devs", this.#opts.welcomeMs, () => this.#settle());
+  }
+
+  /** The last state the cloud kept (spec §13b.3): its three TLVs together, or none. One or two of them are a relay's
+   * defect: ignored, and registered; the WELCOME still counts (P48). A newer state the tab already has stays. */
+  #lastState(t: Tlvs): void {
+    const data = t.get(TLV_LAST_STATE);
+    const at = num(t.get(TLV_LAST_STATE_AT_MS));
+    const flags = t.get(TLV_LAST_STATE_FLAGS);
+    if (data === undefined || at === undefined || flags === undefined) {
+      if (data !== undefined || at !== undefined || flags !== undefined) console.warn("devui: WELCOME with part of LAST_STATE: ignored");
+      return;
+    }
+    const known = this.lastKnown;
+    if (known && known.at > at) return;
+    this.#setLastKnown({ data: (flags[0] as number) & F.TEXT ? text(data) : data.slice().buffer, at });
+  }
+
+  #setLastKnown(v: { data: Message; at: number }): void {
+    (this as { lastKnown: { data: Message; at: number } | null }).lastKnown = v;
+  }
+
+  #presence(t: Tlvs): void {
+    const on = num(t.get(TLV_PRESENCE));
+    if (on === undefined) return;
+    this.presence = { since: num(t.get(TLV_SINCE_MS)) ?? null, reason: num(t.get(TLV_REASON)) ?? null };
+    this.#setState(on === 1 ? "online" : "offline");
+  }
+
+  /** A new bundle: the page reloads by itself only when the new protocol range does not cross its own (§7.5). */
+  #update(t: Tlvs): void {
+    const hash = t.get(TLV_BUNDLE_HASH);
+    const u: Update = { hash: hash ? hex(hash) : null, range: str(t.get(TLV_PROTO_RANGE)) };
+    if (u.hash !== null) this.#bundle = u.hash;
+    this.#emit("update", u);
+    const a = span(this.#range);
+    const b = span(u.range);
+    // the page of an app is not its devices' bundle: their updates never reload it
+    if (a && b && !this.#root && (b[1] < a[0] || a[1] < b[0])) (globalThis as { location?: { reload(): void } }).location?.reload();
+  }
+
+  /** PING after PING_INTERVAL_S without sending; the relay answers at once, so PONG_TIMEOUT_S without any frame of
+   * the relay is a dead connection: close it and reconnect (§12.1). */
+  #beat(): void {
+    const ws = this.#ws;
+    if (!ws) return;
+    const now = Date.now();
+    if (now - this.#lastRx >= this.#pongMs) {
+      ws.close(1000);
+      this.#closed(ws, 1006);
+      return;
+    }
+    if (now - this.#lastTx >= this.#pingMs) this.#tx(ws, T.PING, 0, 0, new Uint8Array(0));
+    this.#at("beat", Math.min(this.#lastTx + this.#pingMs, this.#lastRx + this.#pongMs) - now, () => this.#beat());
+  }
+
+  /** TOKEN with a fresh token every ~4 min; a failed renewal leaves it to the relay's 4401 at `exp` + 60 s. */
+  #renew(): void {
+    const get = this.#opts.getToken;
+    if (!get) return;
+    this.#at("token", TOKEN_RENEW_MS, () => {
+      const ws = this.#ws;
+      Promise.resolve()
+        .then(get)
+        .catch(() => null)
+        .then((t) => {
+          if (ws !== this.#ws || !ws) return;
+          if (t) {
+            this.#token = t;
+            this.#tx(ws, T.TOKEN, 0, this.#nextId++, encodeTlv(TLV_TOKEN_VALUE, new TextEncoder().encode(t)));
+          }
+          this.#renew(); // the next one
+        });
+    });
+  }
+
+  #data(h: { flags: number; id: number }, data: Uint8Array): void {
+    const msg = h.flags & F.TEXT ? text(data) : data.slice().buffer;
+    this.#setState("online"); // the device spoke: it is there
+    if (h.flags & F.REPLY) {
+      const p = this.#pending.get(h.id);
+      if (p && p.level === 0) this.#settleId(h.id, p, null, msg);
+      return;
+    }
+    const meta: MessageMeta = { state: (h.flags & F.STATE) !== 0 };
+    // the state updates lastKnown as it comes, with the cloud's time estimated by the WELCOME's (DP23): a reply is not
+    // a state the cloud keeps, and went to request() above
+    if (meta.state) this.#setLastKnown({ data: msg, at: Date.now() + this.#skew });
+    const early = this.#early;
+    if (early) {
+      early.push([msg, meta, data.length]);
+      for (this.#earlyBytes += data.length; this.#earlyBytes > EARLY_MAX_BYTES; ) {
+        this.#earlyBytes -= (early.shift() as [Message, MessageMeta, number])[2];
+      }
+      return;
+    }
+    this.#emit("message", msg, meta);
+  }
+}
+
+/** A little-endian unsigned integer (the receiver checked its size); undefined when absent. */
+function num(v: Uint8Array | undefined): number | undefined {
+  if (!v) return undefined;
+  let x = 0;
+  for (let i = v.length - 1; i >= 0; i--) x = x * 256 + (v[i] as number);
+  return x;
+}
+
+function str(v: Uint8Array | undefined): string | null {
+  return v ? new TextDecoder().decode(v) : null;
+}
+
+function hex(v: Uint8Array): string {
+  return Array.from(v, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A protocol range, `"1"` or `"1-2"`; null when absent or of another form (then the lib never reloads by itself). */
+function span(s: string | null): [number, number] | null {
+  const m = s === null ? null : /^(\d+)(?:-(\d+))?$/.exec(s);
+  return m ? [Number(m[1]), Number(m[2] ?? m[1])] : null;
+}
+
+/** TEXT is JSON when it parses to an object or array; else the string itself (§7.5). */
+function text(b: Uint8Array): Message {
+  const s = new TextDecoder().decode(b);
+  try {
+    const v: unknown = JSON.parse(s);
+    if (v !== null && typeof v === "object") return v;
+  } catch {
+    // not JSON
+  }
+  return s;
+}
+
+/** A value of the page's fragment (`#t=...`), percent-decoded; a `+` stays a `+` (URLSearchParams would make it a
+ * space, and the secret would no longer match). */
+function fragment(hash: string, key: string): string {
+  for (const kv of hash.replace(/^#/, "").split("&")) {
+    const i = kv.indexOf("=");
+    if (i > 0 && kv.slice(0, i) === key) {
+      try {
+        return decodeURIComponent(kv.slice(i + 1));
+      } catch {
+        return kv.slice(i + 1);
+      }
+    }
+  }
+  return "";
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** The portal's port (§7.3, steps 1 and 2): `devui:hello` to `window.parent`, only to the listed portals, every second;
+ * the port is taken only from one of them and only from `window.parent`. Null when there is no parent or no port came. */
+function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLike | null> {
+  const parent = win.parent as { postMessage?: (m: unknown, origin: string) => void } | null;
+  if (!parent || parent === win || typeof parent.postMessage !== "function" || origins.length === 0) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const done = (port: PortLike | null): void => {
+      clearInterval(hello);
+      clearTimeout(timer);
+      win.removeEventListener("message", on);
+      resolve(port);
+    };
+    const on = (ev: PortalMessage): void => {
+      const port = ev.ports?.[0];
+      if (ev.source === parent && origins.includes(ev.origin) && isObj(ev.data) && ev.data.type === "devui:port" && port && ev.ports.length === 1) done(port);
+    };
+    const say = (): void => {
+      for (const o of origins) {
+        try {
+          parent.postMessage?.({ type: "devui:hello", v: 1 }, o);
+        } catch {
+          // an origin the browser does not take: the next one
+        }
+      }
+    };
+    win.addEventListener("message", on);
+    say();
+    const hello = setInterval(say, 1000);
+    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+  });
+}
+
+/** The portal's errors of `devui:storage` (spec §12.1) as the page's codes; any other is `UNAVAILABLE`. */
+const STORAGE_CODES: Record<string, Code> = { QUOTA: "QUOTA", INVALID: "INVALID", BUSY: "RATE_LIMITED" };
+
+/** @internal The id after `n` of the requests through one port: counting up, back to 0 after 2³¹−1 (the portal takes
+ * 0 to 2³¹). */
+export const nextPortId = (n: number): number => (n >= 2 ** 31 - 1 ? 0 : n + 1);
+const portIds = new WeakMap<PortLike, number>();
+
+/** One request through the portal's port (`devui:storage`, `devui:db`): `v: 1` and an id (counting up per port); the answer is the message of
+ * the same type with the same id. No port: `UNAVAILABLE`; no answer in `waitMs`: `TIMEOUT`. */
+async function viaPort(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, msg: Record<string, unknown>, fail: (code: Code) => DevuiError): Promise<Record<string, unknown>> {
+  const port = portOf ? await portOf() : null;
+  if (!port) throw fail("UNAVAILABLE");
+  const id = portIds.get(port) ?? 0;
+  portIds.set(port, nextPortId(id));
+  return new Promise((resolve, reject) => {
+    const done = (f: () => void): void => {
+      clearTimeout(timer);
+      port.removeEventListener("message", on);
+      f();
+    };
+    const on = (ev: { data: unknown }): void => {
+      const m = ev.data;
+      if (isObj(m) && m.type === msg.type && m.id === id) done(() => resolve(m));
+    };
+    const timer = setTimeout(() => done(() => reject(fail("TIMEOUT"))), waitMs);
+    port.addEventListener("message", on);
+    port.start?.();
+    port.postMessage({ ...msg, v: 1, id });
+  });
+}
+
+/** The cloud's HTTP statuses of a refused request (§13k.2) as the page's codes; any other is `UNAVAILABLE`. */
+const DB_CODES: Record<number, Code> = { 400: "INVALID", 402: "QUOTA", 403: "FORBIDDEN", 404: "NOT_FOUND", 413: "TOO_LARGE", 429: "RATE_LIMITED" };
+
+const unavailable = (c: Code): DbError => new DbError(c, "indisponivel", 0);
+
+/** The body of the portal's answer to a `devui:db` or a `devui:files` (the cloud's HTTP status and body), or the
+ * DbError of its refusal. */
+// each caller types its own answer
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function bodyOf(m: Record<string, unknown>): any {
+  const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+  const s = typeof m.status === "number" ? m.status : 0;
+  const b = isObj(m.body) ? m.body : {};
+  if (s === 200 || s === 201) return b;
+  const ms = m.retry_after_ms;
+  throw new DbError(DB_CODES[s] ?? "UNAVAILABLE", str(b.error) ?? "indisponivel", s, str(b.why), str(b.field), typeof ms === "number" ? ms : undefined);
+}
+
+/** `s.files` through the portal's port (spec §13n.5): `devui:files` with `v: 1`, an id and the `op` (`list`, or `url`,
+ * `download` and `delete` with the `file`); the answer as a `devui:db`'s. The device is the frame's own, never the
+ * page's to say. The download is the portal's to start (07/12/2026): the frame may not navigate to the storage (the
+ * portal's `frame-src`), so a link of the page's own never worked there. */
+function filesOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceFiles {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const go = async (op: string, file?: string): Promise<any> => {
+    if (file !== undefined && !/^[0-9a-f]{24}$/.test(file)) throw new DbError("INVALID", "invalido", 0, "", "file");
+    return bodyOf(await viaPort(portOf, waitMs, file === undefined ? { type: "devui:files", op } : { type: "devui:files", op, file }, unavailable));
+  };
+  return {
+    list: () => go("list"),
+    url: (id) => go("url", id),
+    delete: async (id) => void (await go("delete", id)),
+    download: async (id) => void (await go("download", id)),
+  };
+}
+
+/** `s.db` through the portal's port (P82, §5 of the T15.1 survey): `devui:db` with `v: 1`, an id, the scope (`device`
+ * or `account`: the portal's route) and the request of §13k.4 without `scope`; the answer with the same id carries the
+ * HTTP status, the body and, on a 429 or a 503, `retry_after_ms`. A `Date` goes as `{"$date"}`. */
+function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceDb {
+  const dates = function (this: Record<string, unknown>, k: string, v: unknown): unknown {
+    return this[k] instanceof Date ? { $date: v } : v;
+  };
+  const tables = (scope: "device" | "account") => (table: string): DbTable => {
+    // each method types its own answer
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const go = async (op: string, q: object): Promise<any> => {
+      let query: unknown;
+      try {
+        query = JSON.parse(JSON.stringify({ ...q, op, table }, dates)); // no undefined, no Date, no cycle; never another op or table
+      } catch {
+        throw new DbError("INVALID", "invalido", 0, "not JSON");
+      }
+      return bodyOf(await viaPort(portOf, waitMs, { type: "devui:db", scope, query }, unavailable));
+    };
+    return {
+      insert: (record, o = {}) => go("insert", { record, op_id: o.opId }),
+      update: (id, set) => go("update", { id, set }),
+      updateWhere: (filter, set) => go("update_where", { filter, set }),
+      delete: (id) => go("delete", { id }),
+      deleteWhere: (filter) => go("delete_where", { filter }),
+      find: (o = {}) => go("find", o),
+      aggregate: (o) => go("aggregate", { filter: o.filter, group_by: o.groupBy, tz: o.tz, calc: o.calc }),
+    };
+  };
+  return { table: tables("device"), account: { table: tables("account") } };
+}
+
+/** `s.storage` through the portal's port (decision of 16/10, spec §12.1): `devui:storage` with `v: 1`, an id and the
+ * operation; the answer with the same id. No port (the F0's secret, no portal's frame): `UNAVAILABLE`. */
+function storageOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceStorage {
+  const ask = async (op: string, extra: Record<string, string>): Promise<Record<string, unknown>> => {
+    const m = await viaPort(portOf, waitMs, { type: "devui:storage", op, ...extra }, (c) => new DevuiError(c));
+    if (m.ok !== true) throw new DevuiError(STORAGE_CODES[String(m.error)] ?? "UNAVAILABLE");
+    return m;
+  };
+  const keyOf = (key: unknown): string => {
+    if (typeof key !== "string" || key.length === 0 || key.length > MAX_KEY) throw new DevuiError("INVALID");
+    return key;
+  };
+  return {
+    async get(key) {
+      const m = await ask("get", { key: keyOf(key) });
+      if (typeof m.value !== "string") return undefined;
+      try {
+        return JSON.parse(m.value) as unknown;
+      } catch {
+        return undefined; // not kept by the lib: nothing the page can read
+      }
+    },
+    async set(key, value) {
+      const k = keyOf(key);
+      let text: string | undefined;
+      try {
+        text = JSON.stringify(value);
+      } catch {
+        throw new DevuiError("INVALID"); // a cycle, a BigInt
+      }
+      if (typeof text !== "string") throw new DevuiError("INVALID"); // undefined, a function
+      await ask("set", { key: k, value: text });
+    },
+    async delete(key) {
+      await ask("delete", { key: keyOf(key) });
+    },
+    async keys() {
+      const m = await ask("keys", {});
+      return Array.isArray(m.keys) ? m.keys.filter((k): k is string => typeof k === "string") : [];
+    },
+  };
+}
+
+/** A token through the port (§7.3, step 3): `devui:token` with an id, the answer with the same id; null when the portal
+ * says none, sends something else, or does not answer in time. The locale, the theme and the time zone come with it. */
+function askToken(port: PortLike, user: (m: Record<string, unknown>) => void): Promise<string | null> {
+  const id = Math.floor(Math.random() * 2 ** 31);
+  return new Promise((resolve) => {
+    const done = (t: string | null): void => {
+      clearTimeout(timer);
+      port.removeEventListener("message", on);
+      resolve(t);
+    };
+    const on = (ev: { data: unknown }): void => {
+      const m = ev.data;
+      if (!isObj(m)) return;
+      // the vault mode (spec §12.1, P79): the portal's first message on the port, before any answer, exactly this (a
+      // field more refuses it); no token, ever
+      if (m.type === "devui:vault" && m.v === 1 && Object.keys(m).length === 2) {
+        port.vault = true;
+        done(null);
+      }
+      if (m.type !== "devui:token" || m.id !== id) return;
+      const t = typeof m.token === "string" && m.token.length <= 1024 && TOKEN_RE.test(m.token) ? m.token : null;
+      if (t) user(m);
+      done(t);
+    };
+    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+    port.addEventListener("message", on);
+    port.start?.();
+    port.postMessage({ type: "devui:token", id });
+  });
+}
+
+/** The channel through the portal's port, in the vault mode (spec §12.1, P79): `devui:open` in the place of a WebSocket;
+ * `devui:opened`, `devui:frame` (a frame of devui-web.1, the DATA in clear) and `devui:close` back, the same events. */
+function portSocket(port: PortLike): WebSocketLike {
+  const s = {
+    send: (d: Uint8Array) => port.postMessage({ type: "devui:frame", data: d.buffer }),
+    close: (code?: number) => port.postMessage({ type: "devui:close", code }),
+  } as WebSocketLike;
+  port.addEventListener("message", ({ data: m }) => {
+    if (isObj(m)) ({ "devui:opened": s.onopen, "devui:frame": s.onmessage, "devui:close": s.onclose } as Record<string, ((m: never) => void) | null>)[m.type as string]?.(m as never);
+  });
+  port.postMessage({ type: "devui:open", v: 1 });
+  return s;
+}
+
+/** @internal The part of the window the link mediation uses. */
+export interface LinkWindow {
+  location: { href: string; host: string };
+  open: unknown;
+  document: { addEventListener(type: "click", fn: (e: { defaultPrevented: boolean; target: unknown; preventDefault(): void }) => void, capture: boolean): void };
+}
+
+/** @internal Decision of 30/10 (F3 T14.7, Q8; spec §12.1): the frame's sandbox has no `allow-popups`, so the page
+ * opens no window of its own. `window.open` and a click on a link that would open a window (`target` other than
+ * `_self`) or leave the frame (another host) become `{type: "devui:link", v: 1, url}` to the portal, through the port;
+ * the portal shows the address and opens it, without `opener`, only when the user confirms. Only http(s): anything
+ * else stays the browser's (a `javascript:` the CSP refuses, a `download`). `window.open` always returns null. */
+export function mediateLinks(w: LinkWindow | undefined, portOf: () => Promise<PortLike | null>, local = (): boolean => false): void {
+  if (!w?.document || (w as { __devuiLinks?: boolean }).__devuiLinks) return;
+  (w as { __devuiLinks?: boolean }).__devuiLinks = true;
+  const open = w.open as (...a: unknown[]) => unknown;
+  const ask = (to: unknown, force: boolean): boolean => {
+    let u: URL;
+    try {
+      u = new URL(String(to), w.location.href);
+    } catch {
+      return false;
+    }
+    if (!/^https?:$/.test(u.protocol) || (!force && u.host === w.location.host)) return false;
+    void portOf().then((p) => p?.postMessage({ type: "devui:link", v: 1, url: u.href }), () => undefined);
+    return true;
+  };
+  // the local mode (F3 T9.2, P77) is no frame: links and window.open stay the browser's
+  w.open = (...a: unknown[]): unknown => {
+    if (local()) return open.apply(w, a);
+    if (a[0] !== undefined && a[0] !== "") ask(a[0], true);
+    return null;
+  };
+  w.document.addEventListener("click", (e) => {
+    const a = (e.target as { closest?: (s: string) => unknown } | null)?.closest?.("a[href],area[href]") as { href: unknown; getAttribute(n: string): string | null; hasAttribute(n: string): boolean } | null | undefined;
+    if (e.defaultPrevented || !a || a.hasAttribute("download") || local()) return;
+    const t = (a.getAttribute("target") ?? "").toLowerCase();
+    // an SVG <a>: its href is an SVGAnimatedString, the attribute in baseVal
+    const h = a.href as { baseVal?: unknown };
+    if (ask(typeof h === "string" ? h : h?.baseVal, t !== "" && t !== "_self")) e.preventDefault();
+  }, false);
+}
+
+/** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online
+ * on a relay of the F0, reconnecting, or closed). */
+export function connect(opts: ConnectOptions = {}): Promise<Device> {
+  const g = globalThis as { location?: Location; fetch?: ConnectOptions["fetch"]; window?: WindowLike };
+  const loc = g.location;
+  const device = opts.device ?? loc?.hostname.split(".")[0] ?? "";
+  const secret = opts.token ?? fragment(loc?.hash ?? "", "t");
+  const base = opts.url ?? `${loc?.protocol === "https:" ? "wss" : "ws"}://${loc?.host ?? ""}/_devui/ws`;
+  let d: Device | undefined;
+  // F0 and the test environment: the development secret in the URL (§12)
+  if (secret) {
+    return new Promise((resolve) => {
+      d = new Device((t) => ({ url: `${base}?d=${encodeURIComponent(device)}&t=${encodeURIComponent(t)}` }), secret, opts, () => resolve(d as Device));
+    });
+  }
+  // F1 (§7.3): the env, the portal's port, the token, the ticket
+  const http = opts.fetch ?? g.fetch;
+  const win = opts.window ?? g.window;
+  let port: Promise<PortLike | null> | null = null;
+  /** The port once it arrived: a `devui:closed` goes to it when the channel closes for a revocation. */
+  let heldPort: PortLike | null = null;
+  /** The board serves the page itself (F3 T9.2, spec §13g, P77): no portal, token nor ticket; its login is a cookie. */
+  let local = false;
+  /** `/_devui/env`, once per page in the cloud; 401 is the board's answer to a page whose login ended. */
+  let envP: Promise<unknown> | null = null;
+  const env = (): Promise<unknown> =>
+    (envP ??= Promise.resolve()
+      .then(() => http?.("/_devui/env", { cache: "no-store", credentials: "same-origin" }))
+      .then((r) => (r?.ok ? r.json() : r?.status === 401 ? 401 : null))
+      .catch(() => null)
+      .then((e) => {
+        if (!e) envP = null; // asked again at the next attempt
+        return e;
+      }));
+  /** The `devui:user` that came through the port: a token asked before the last one carries the preferences the portal
+   * had then, and never takes the user back to them. */
+  let userSeq = 0;
+  const user = (m: Record<string, unknown>, keep = true): void => {
+    if (d && d.state !== "closed") takeUser(d, m, keep);
+  };
+  const fromPortal = async (): Promise<string | null> => {
+    if (!http || !win) return null;
+    port ??= env()
+      .then((e) => {
+        const o = isObj(e) && e.mode === "cloud" && Array.isArray(e.portalOrigins) ? e.portalOrigins : [];
+        // https only, and the loopback's http of the simulator (devui-sim, F3 T14.6), which has no certificate: the env
+        // comes from the label's own origin, and the cloud's lists only https portals
+        return portalPort(win, o.filter((x): x is string => typeof x === "string" && PORTAL_ORIGIN.test(x)));
+      })
+      .catch(() => null)
+      .then((p) => {
+        // the portal's `devui:user` (T22.4): only through this port, the token's, never from the window; in its exact
+        // shape, the type and the three, no field more nor less
+        if (p) (heldPort = p).addEventListener("message", ({ data: m }) => isObj(m) && m.type === "devui:user" && Object.keys(m).length === 4 && "locale" in m && "theme" in m && "time_zone" in m && (userSeq++, user(m)));
+        else port = null; // asked again at the next attempt
+        return p;
+      });
+    const p = await port;
+    const seq = userSeq;
+    return p ? askToken(p, (m) => seq === userSeq && user(m)) : null;
+  };
+  const getToken = opts.getToken ?? fromPortal;
+  /** The last token and when it came, together: one older than 4 min is not reused (§12.1). */
+  let had: string | null = null;
+  let tokenAt = 0;
+  const fresh = async (): Promise<string | null> => {
+    if (heldPort?.vault) return null;
+    try {
+      const t = (await getToken()) || null;
+      if (t) {
+        had = t;
+        tokenAt = Date.now();
+      }
+      return t;
+    } catch {
+      return null;
+    }
+  };
+  /** `devui:closed` with the close code to the frame, through the port (§12.1), when the port came. */
+  const tell = (code: number): void => {
+    try {
+      heldPort?.postMessage({ type: "devui:closed", code });
+    } catch {
+      // the port is gone: nothing to tell
+    }
+  };
+  const dial = async (): Promise<Dialed> => {
+    if (!opts.getToken) {
+      // a 401 (the board's login ended) has no portal either: the token's way below stops with `logout`
+      const e = await env();
+      if (isObj(e) && e.mode === "local") {
+        // the board itself: the WebSocket of the same origin, where the browser sends the login's cookie; the env is
+        // asked again at each attempt, so a login that ended (the board restarted) stops with `logout`
+        envP = null;
+        local = true;
+        // the locale and the time zone the board got from its owner's account (T22.4); the theme is the browser's
+        user({ locale: e.locale, time_zone: e.time_zone }, false);
+        (d as { transport: Transport }).transport = "local";
+        return { url: base };
+      }
+      // the board's page, its env not read: 401 is the login that ended; no answer (the board restarting), the backoff
+      if (local) {
+        envP = null;
+        return e === 401 ? { stop: "logout" } : { wait: 0 };
+      }
+    }
+    let token = had && Date.now() - tokenAt < TOKEN_RENEW_MS ? had : await fresh();
+    if (heldPort?.vault) return { url: portSocket(heldPort) };
+    for (let tries = 0; ; tries++) {
+      if (!token || !http) return { stop: "logout" };
+      let r: Awaited<ReturnType<NonNullable<ConnectOptions["fetch"]>>>;
+      try {
+        r = await http("/_devui/ticket", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }), cache: "no-store", credentials: "omit" });
+      } catch {
+        return { wait: 0 };
+      }
+      const body: unknown = await r.json().catch(() => null);
+      if (r.ok) {
+        const t = isObj(body) ? body.ticket : null;
+        return typeof t === "string" ? { url: `${base}?t=${encodeURIComponent(t)}` } : { wait: 0 };
+      }
+      // the refusals of §12.1, as the close reasons; a 401 asks one fresh token first
+      if (r.status === 401 && tries === 0) {
+        token = await fresh();
+        continue;
+      }
+      const stop = ({ 401: "logout", 403: "revoked", 410: "unlinked", 451: "blocked" } as Record<number, CloseReason>)[r.status];
+      // a fresh token refused too: the login expired; the frame hears it as a 4401 and says the session expired (not
+      // after the page's own close() during the dial)
+      if (r.status === 401 && d?.state !== "closed") tell(4401);
+      if (stop) return { stop };
+      // the plan's ceiling of tabs (T2.3): no retry, the page says why; any other 429 waits and tries again
+      if (r.status === 429 && isObj(body) && body.error === "session_limit") return { stop: "session_limit" };
+      return { wait: Number(r.headers.get("retry-after")) * 1000 || 0 };
+    }
+  };
+  // the close codes that mean the access was revoked (§12.1): the frame hears them through the port and re-checks;
+  // and 4409 replaced (27/11/2026): a newer tab took this one's place, which the guest link's page says (its ceiling
+  // of tabs is the owner's); the other pages ignore it
+  const closedCode: Partial<Record<CloseReason, number>> = { revoked: 4403, replaced: 4409, unlinked: 4410, blocked: 4451 };
+  const onStop = (reason: CloseReason): void => {
+    const code = closedCode[reason];
+    if (code !== undefined) tell(code);
+    // the board's login ended: the page again, where the board shows its login (P77, decision 8)
+    if (local && reason === "logout") loc?.reload();
+  };
+  // a 4401 (the token expired or was invalidated): the frame hears it and reloads once (DP38 (8)); the lib still asks
+  // for a fresh token, so a portal that does not reload still gets its channel back
+  const onClose = (code: number): void => {
+    if (code === 4401) tell(4401);
+  };
+  // `s.storage` waits for the port the first dial asked for; none (no portal's frame), UNAVAILABLE
+  const storagePort = (): Promise<PortLike | null> => port ?? Promise.resolve(heldPort);
+  const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort };
+  if (!opts.window) mediateLinks(g.window as unknown as LinkWindow | undefined, storagePort, () => local);
+  return new Promise((resolve) => {
+    d = new Device(dial, "", o, () => resolve(d as Device));
+  });
+}

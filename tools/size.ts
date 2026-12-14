@@ -1,0 +1,27 @@
+// The lib as the platform serves it (dist/, after `npm run build`): gzip size of /_devui/v1.js and of every module it
+// imports, against the 12 KB ceiling (scope §7.5; 6 KB until the decision of 15/10, 8 KB until the simple database's s.db,
+// P82 T17.4, 10/11, then 9 KB; 12 KB by a decision of 07/12/2026, when s.files left 4 bytes of room). Exit 1
+// above it.
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { buildSync } from "esbuild";
+
+const GOAL = 12 * 1024;
+const seen = new Set<string>();
+let total = 0;
+const visit = (f: string): void => {
+  if (seen.has(f)) return;
+  seen.add(f);
+  const src = readFileSync(new URL(`../dist/${f}`, import.meta.url));
+  const gz = gzipSync(src, { level: 9 }).length;
+  total += gz;
+  console.log(`${f}: ${gz} B com gzip`);
+  for (const m of src.toString("utf8").matchAll(/\bfrom\s*["']\.\/([\w.-]+\.js)["']/g)) visit(m[1] as string);
+};
+visit("v1.js");
+console.log(`total: ${total} B com gzip (teto ${GOAL} B)`);
+// The vault mode's cipher (src/vault.ts, P79 §6.4) is the portal's, never the page's: outside v1.js and its ceiling,
+// measured apart, minified as the lib is.
+const vault = buildSync({ entryPoints: ["src/vault.ts"], bundle: true, minify: true, format: "esm", target: "es2022", legalComments: "none", write: false });
+console.log(`vault.js (à parte, fora do teto; a moldura do portal): ${gzipSync(vault.outputFiles[0]?.contents ?? new Uint8Array(), { level: 9 }).length} B com gzip`);
+process.exit(total > GOAL ? 1 : 0);

@@ -1,0 +1,34 @@
+{
+  "name": "@thingface/devui-sim",
+  "version": "0.0.0",
+  "description": "Simulator of the ThingFace cloud and device: run a device's web UI (bundle) against the lib on your machine, with no board",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thingface-com/thingface-js.git"
+  },
+  "homepage": "https://thingface.com",
+  "keywords": [
+    "thingface",
+    "devui",
+    "esp32",
+    "iot",
+    "simulator"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "devui-sim": "./cli.js"
+  },
+  "files": [
+    "cli.js",
+    "v1.js",
+    "portal.html",
+    "portal.js",
+    "portal-core.js",
+    "example",
+    "NOTICE"
+  ]
+}

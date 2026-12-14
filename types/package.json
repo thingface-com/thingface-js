@@ -1,0 +1,30 @@
+{
+  "name": "@thingface/devui",
+  "version": "0.0.0",
+  "description": "TypeScript types of the ThingFace browser library, which the platform serves at /_devui/v1.js: types only, no code",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thingface-com/thingface-js.git"
+  },
+  "homepage": "https://thingface.com",
+  "keywords": [
+    "thingface",
+    "devui",
+    "esp32",
+    "iot",
+    "types"
+  ],
+  "types": "./v1.d.ts",
+  "exports": {
+    ".": {
+      "types": "./v1.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "v1.d.ts",
+    "NOTICE"
+  ],
+  "sideEffects": false
+}

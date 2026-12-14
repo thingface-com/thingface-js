@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>devui-sim</title>
+<style>
+  :root { color-scheme: dark; --bg: #111418; --pane: #1a1f26; --line: #2c333d; --fg: #e6e9ee; --dim: #8b95a3;
+    --ok: #4cc38a; --bad: #f2555a; --in: #6cb6ff; --out: #e0b050; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 420px; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 system-ui, sans-serif; }
+  #moldura { width: 100%; height: 100%; border: 0; background: #fff; }
+  aside { border-left: 1px solid var(--line); background: var(--pane); display: flex; flex-direction: column; min-height: 0; }
+  section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
+  .linha { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select, textarea { background: #232a33; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; }
+  button:hover { border-color: var(--dim); }
+  textarea { width: 100%; height: 56px; font-family: ui-monospace, monospace; font-size: 12px; }
+  .pill { padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+  .on { color: var(--ok); } .off { color: var(--bad); }
+  #log { flex: 1; overflow: auto; padding: 6px 12px; font: 12px/1.45 ui-monospace, monospace; margin: 0; }
+  #log div { padding: 2px 0; border-bottom: 1px dotted #222831; white-space: pre-wrap; word-break: break-word; }
+  .k-in { color: var(--in); } .k-out { color: var(--out); } .k-refused { color: var(--bad); font-weight: 600; }
+  .k-portal, .k-info { color: var(--dim); }
+  small { color: var(--dim); }
+  dialog { background: var(--pane); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; max-width: 520px; }
+  #link-host { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+  #link-url { font: 12px ui-monospace, monospace; color: var(--dim); overflow-wrap: anywhere; }
+</style>
+<body>
+<iframe id="moldura" title="UI do dispositivo"
+  sandbox="allow-scripts allow-forms allow-downloads allow-modals"></iframe>
+<dialog id="link" aria-labelledby="link-titulo">
+  <h1 id="link-titulo">Abrir um endereço fora da UI?</h1>
+  <p>A interface quer abrir este endereço numa aba nova (na nuvem, o portal pergunta igual):</p>
+  <p id="link-host"></p>
+  <p id="link-url"></p>
+  <div class="linha"><button id="link-nao">Cancelar</button> <button id="link-sim" disabled>Abrir</button></div>
+</dialog>
+<aside>
+  <section>
+    <h1>devui-sim <small>dispositivo e nuvem simulados</small></h1>
+    <div class="linha">
+      <span class="pill" id="presenca">…</span>
+      <button id="alternar">derrubar o dispositivo</button>
+      <button id="queda" title="corta as conexões das abas sem fechamento (1006)">queda da nuvem</button>
+      <button id="recarregar">recarregar a moldura</button>
+    </div>
+    <div class="linha" style="margin-top:6px">
+      <label>papel <select id="papel"><option>owner</option><option>operator</option><option>reader</option></select></label>
+      <small id="abas"></small>
+    </div>
+  </section>
+  <section id="prefs">
+    <h2>preferências do usuário <small>(devui:user)</small></h2>
+    <div class="linha">
+      <label>idioma <select id="idioma"><option>pt-BR</option><option>en</option></select></label>
+      <label>tema <select id="tema"><option>dark</option><option>light</option></select></label>
+      <label>fuso <input id="fuso" size="18" value="America/Sao_Paulo"></label>
+      <button id="preferencias">trocar</button>
+    </div>
+  </section>
+  <section>
+    <h2>o dispositivo manda à página</h2>
+    <textarea id="texto">{"led": true}</textarea>
+    <div class="linha"><label><input type="checkbox" id="estado" checked> estado (STATE, vira lastKnown)</label>
+      <button id="enviar">enviar</button></div>
+  </section>
+  <h2 style="padding:8px 12px 0">registro <small>(vermelho: recusado por estar fora do protocolo)</small></h2>
+  <pre id="log"></pre>
+</aside>
+<script type="module">
+  import { start } from "/portal.js";
+  start(%FRAME%, %LABEL%);
+</script>
+</body>
+</html>

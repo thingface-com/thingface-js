@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olá, LED</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #e6e9ee; background: #111418; }
+  button { font: inherit; padding: 6px 14px; margin-right: 8px; }
+  #estado { color: #8b95a3; margin-left: 8px; }
+</style>
+<p>LED: <strong id="led">?</strong> <span id="estado" role="status"></span></p>
+<p><button id="botao" disabled>Alternar</button><button id="ler" disabled>Ler do dispositivo</button></p>
+<p id="resposta"></p>
+<p>Agora: <span id="hora"></span> (<span id="fuso"></span>)</p>
+<p>Papel: <span id="papel"></span> · alternou <span id="vezes">0</span> vez(es) neste navegador</p>
+<!-- relative path: in the cloud the bundle's files open only under the credential's prefix -->
+<script type="module" src="app.js"></script>
+</html>

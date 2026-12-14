@@ -1,0 +1,211 @@
+# Mutations that the tests must kill (tools/mutate.py): the codec by the conformance vectors, the page's side by v1.test.ts and f1.test.ts.
+# One per line: <file> :: <exact text, unique in the file> ==> <replacement>
+# A mutation that survives means a rule of the spec has no vector watching it.
+
+src/protocol.ts :: if (buf.length < HDR_SIZE) return null; ==> if (buf.length < 1) return null;
+src/protocol.ts :: flags: v.getUint8(1), ==> flags: v.getUint8(0),
+src/protocol.ts :: session: v.getUint16(2, true), ==> session: v.getUint16(2, false),
+src/protocol.ts :: id: v.getUint32(4, true), ==> id: v.getUint32(4, false),
+src/protocol.ts :: payload: buf.subarray(HDR_SIZE), ==> payload: buf.subarray(HDR_SIZE - 1),
+# Not listed, equivalent: "payload.length - at < 3" => "< 2". With 2 bytes left, payload[at + 2] is undefined, which
+# becomes 0, and the next check (len > payload.length - at - 3, that is, len > -1) rejects the TLV anyway.
+src/protocol.ts :: const len = (payload[at + 1] as number) | ((payload[at + 2] as number) << 8); ==> const len = ((payload[at + 1] as number) << 8) | (payload[at + 2] as number);
+src/protocol.ts :: if (len > payload.length - at - 3) return null; ==> if (len > payload.length - at - 2) return null;
+src/protocol.ts :: out.push({ type, value: payload.subarray(at + 3, at + 3 + len) }); ==> out.push({ type, value: payload.subarray(at + 3, at + 2 + len) });
+
+# The page's side (test/v1.test.ts).
+src/v1.ts :: const last = at + n >= body.length; ==> const last = at + n > body.length;
+src/v1.ts :: this.#nextId = 1; // ids are per browser connection (§12) ==> // ids never restart
+src/v1.ts :: if (p && p.level !== 0 && level >= p.level) this.#settleId(h.id, p, null); ==> if (p && p.level !== 0) this.#settleId(h.id, p, null);
+src/v1.ts :: if (p && p.level === 0) this.#settleId(h.id, p, null, msg); ==> if (p) this.#settleId(h.id, p, null, msg);
+src/v1.ts :: wait = Math.max(retryAfter, Math.floor(this.#opts.random() * cap)); ==> wait = Math.floor(this.#opts.random() * cap);
+src/v1.ts :: const cap = Math.min(RETRY_CEIL_MS, FIRST_RETRY_MS * 2 ** this.#attempt); ==> const cap = Math.min(RETRY_CEIL_MS, FIRST_RETRY_MS);
+src/v1.ts :: if (body.length > this.#maxMsg) return ==> if (body.length > this.#maxMsg + 1) return
+src/v1.ts :: if (reason !== undefined) { ==> if (reason === "nunca") {
+src/v1.ts :: if (v !== null && typeof v === "object") return v; ==> return v;
+src/v1.ts :: if (name === "OFFLINE") this.#setState("offline"); ==> if (name === "NONE") this.#setState("offline");
+src/v1.ts :: this.#failAll("OFFLINE"); ==> this.#failAll("CLOSED");
+src/v1.ts :: const room = this.#maxFrame - HDR_SIZE; ==> const room = this.#maxFrame;
+src/v1.ts :: this.#setState("online"); // the device spoke: it is there ==> // the state stays
+src/v1.ts :: flags |= F.TEXT; ==> flags |= 0;
+src/v1.ts :: const meta: MessageMeta = { state: (h.flags & F.STATE) !== 0 }; ==> const meta: MessageMeta = { state: false };
+src/v1.ts :: const msg = h.flags & F.TEXT ? text(data) : data.slice().buffer; ==> const msg = text(data);
+src/v1.ts :: if (this.#openedAt !== 0 && now - this.#openedAt >= HEALTHY_MS) this.#attempt = 0; ==> this.#attempt = 0;
+src/v1.ts :: device ? (opts.timeout ?? REQUEST_TIMEOUT_MS) : undefined) ==> undefined)
+src/v1.ts :: const secret = opts.token ?? fragment(loc?.hash ?? "", "t"); ==> const secret = opts.token ?? new URLSearchParams(loc?.hash.slice(1) ?? "").get("t") ?? "";
+src/v1.ts :: this.closeReason = reason; ==> void reason;
+src/v1.ts :: if (typeof globalThis.reportError === "function") globalThis.reportError(e); ==> if (typeof globalThis.reportError === "function") globalThis.reportError(e); throw e;
+
+# F1 T1.2 and T1.3: the browser-leg receiver (src/rx.ts), by the `browser` vectors (P19).
+src/rx.ts :: if (buf.length > this.maxFrame) return bad(4413); ==> if (buf.length > this.maxFrame + 1) return bad(4413);
+src/rx.ts :: if (!Object.values(T).includes(h.type as never)) return { kind: "ignore" }; ==> if (h.type === 0xff) return { kind: "ignore" };
+src/rx.ts :: if (h.type === T.TOKEN || h.type === T.PING) return bad(4400); ==> if (h.type === T.PING) return bad(4400);
+src/rx.ts :: if (h.session !== 0) return bad(4400); ==> if (h.session > 1) return bad(4400);
+src/rx.ts :: const reference = reply || h.type === T.ACK || ==> const reference = reply ||
+src/rx.ts :: || h.type === T.PONG; // PONG: id 0 ==> ;
+src/rx.ts :: const reference = reply || ==> const reference = 
+src/rx.ts :: this.#slots.get(0)?.id === h.id ==> this.#slots.get(0)?.id === -1
+src/rx.ts :: if (h.id <= this.#lastId) return bad(4400); ==> if (h.id < this.#lastId) return bad(4400);
+src/rx.ts :: if (h.flags & DEFINED & ~FROM_RELAY) return bad(4400); ==> if (h.flags & DEFINED & ~FROM_RELAY & ~F.E2E) return bad(4400);
+src/rx.ts :: const FROM_RELAY = F.MORE | F.TEXT | F.STATE | F.REPLY; ==> const FROM_RELAY = F.MORE | F.TEXT | F.REPLY;
+src/rx.ts :: if (!all) return bad(4400); ==> if (!all) return { kind: "ignore" };
+src/rx.ts :: size > 0 ? t.value.length !== size ==> size > 0 ? t.value.length > size
+src/rx.ts :: : t.value.length > -size) ==> : t.value.length > 1 - size)
+src/rx.ts :: || seen.has(t.type)) return bad(4400); ==> ) return bad(4400);
+src/rx.ts :: if (list.slice(0, n).some((t) => !seen.has(t))) return bad(4400); ==> if (list.slice(0, n - 1).some((t) => !seen.has(t))) return bad(4400);
+src/rx.ts :: [T.WELCOME]: [4, ==> [T.WELCOME]: [3,
+src/rx.ts :: return TLVS[type]?.[1].includes(tlv) ?? false; ==> return TLVS[type] !== undefined && SIZE[tlv] !== undefined;
+src/rx.ts :: const flags = h.flags & DEFINED & ~F.MORE; ==> const flags = h.flags & ~F.MORE;
+src/rx.ts :: if (s && s.id !== h.id) { ==> if (s && s.id === -1) {
+src/rx.ts :: if (s && s.flags !== flags) ==> if (s && s.flags === -1)
+src/rx.ts :: if ((s?.size ?? 0) + payload.length > this.maxMsg) ==> if ((s?.size ?? 0) + payload.length > this.maxMsg + 1)
+# The rest of a refused message is refused too (§7.3): a reply has no id sequence to catch its tail, which came out
+# as a whole reply (found on 14/10; browser/limit/reply-over and the other reply vectors).
+src/rx.ts :: this.#slots.set(key, { id: h.id, flags, parts: [], size: 0, dead: true }); ==> this.#slots.delete(key);
+src/rx.ts :: if (s?.dead) return refuse(4400); ==> if (!1) return refuse(4400);
+src/rx.ts :: return this.#data(h, fr.payload, reply ? 1 : 0); ==> return this.#data(h, fr.payload, 0);
+# The browser leg of the F1 (test/f1.test.ts). The reassembly by (device, REPLY) (P12) is rx.ts's, with its own
+# mutations; v1.test.ts keeps the crossed request and reply as the lib's control (T10.3).
+src/v1.ts :: this.#rcv = new WebReceiver(); // ids and pieces are per connection ==> // the receiver stays
+src/v1.ts :: if (h.type === T.DATA && h.flags & F.REPLY && p?.level === 0) this.#settleId ==> if (!1) this.#settleId
+src/v1.ts :: this.#at("welcome", this.#opts.welcomeMs, () => this.#f0()); ==> this.#f0();
+src/v1.ts :: if (this.#hello === 0) this.#f0(); ==> // only the timer
+src/v1.ts :: canSend: t.get(TLV_CAN_SEND)?.[0] === 1 }; ==> canSend: true };
+src/v1.ts :: role: ROLES[role] ?? "reader" ==> role: ROLES[1] ?? "reader"
+src/v1.ts :: if (!this.user.canSend) return Promise.reject(new DevuiError("FORBIDDEN")); ==> // the relay decides
+src/v1.ts :: this.#maxFrame = num(t.get(TLV_MAX_RX_FRAME)) ?? this.#opts.maxFrame; ==> this.#maxFrame = this.#opts.maxFrame;
+src/v1.ts :: this.#maxMsg = num(t.get(TLV_MAX_RX_MSG)) ?? this.#opts.maxMsg; ==> this.#maxMsg = this.#opts.maxMsg;
+src/v1.ts :: this.#rcv.maxMsg = Math.min(this.#rcv.maxMsg, num(t.get(TLV_MAX_TX_MSG)) ?? Infinity); ==> // 64 KB
+src/v1.ts :: this.#setState(on === 1 ? "online" : "offline"); ==> this.#setState("online");
+src/v1.ts :: since: num(t.get(TLV_SINCE_MS)) ?? null ==> since: null
+src/v1.ts :: reason: num(t.get(TLV_REASON)) ?? null ==> reason: null
+src/v1.ts :: else if (kind === 2) this.#update(t); ==> // no update
+src/v1.ts :: this.#emit("update", u); ==> void u;
+src/v1.ts :: (b[1] < a[0] || a[1] < b[0]) ==> (b[1] < a[0])
+src/v1.ts :: } else if (hash && hex(hash) !== this.#bundle) this.#update(t); ==> } else if (!1) this.#update(t);
+src/v1.ts :: if (now - this.#lastTx >= this.#pingMs) ==> if (now - this.#lastRx >= this.#pingMs)
+src/v1.ts :: if (now - this.#lastRx >= this.#pongMs) { ==> if (!1) {
+src/v1.ts :: this.#lastRx = Date.now(); ==> // the relay's frames do not count
+src/v1.ts :: this.#pingMs = (num(t.get(TLV_PING_INTERVAL_S)) ?? PING_INTERVAL_S) * 1000; ==> this.#pingMs = PING_INTERVAL_S * 1000;
+src/v1.ts :: this.#tx(ws, T.TOKEN, 0, this.#nextId++, ==> this.#tx(ws, T.TOKEN, 0, 0,
+src/v1.ts :: this.#renew(); // the next one ==> // no next one
+src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#stop("logout");
+src/v1.ts :: const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : undefined); ==> const reason = FINAL[code];
+src/v1.ts :: 4409: "replaced", ==> 
+src/v1.ts :: if (goaway) wait = Math.max(retryAfter, goaway - now, 0); ==> if (!1) wait = 0;
+src/v1.ts :: if (goaway) wait = Math.max(retryAfter, goaway - now, 0); ==> if (goaway) wait = Math.max(retryAfter, goaway - now, 0), this.#attempt++;
+src/v1.ts :: this.#closed(ws, 1012); ==> void ws;
+src/v1.ts :: const wait = Math.floor(this.#opts.random() * within); ==> const wait = within;
+
+# The connection of the F1 (T10.1, test/connect.test.ts).
+src/v1.ts :: ev.source === parent && origins ==> origins
+src/v1.ts :: origins.includes(ev.origin) && isObj(ev.data) ==> isObj(ev.data)
+src/v1.ts :: port && ev.ports.length === 1) done(port); ==> port) done(port);
+src/v1.ts :: parent.postMessage?.({ type: "devui:hello", v: 1 }, o); ==> parent.postMessage?.({ type: "devui:hello", v: 1 }, "*");
+src/v1.ts :: m.type !== "devui:token" || m.id !== id) return; ==> m.type !== "devui:token") return;
+src/v1.ts :: TOKEN_RE.test(m.token) ? m.token : null; ==> true ? m.token : null;
+src/v1.ts :: if (r.status === 401 && tries === 0) { ==> if (false) {
+src/v1.ts :: 403: "revoked", 410: "unlinked" ==> 403: "revoked", 410: "revoked"
+src/v1.ts :: /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(x) ==> true
+src/v1.ts :: return { wait: Number(r.headers.get("retry-after")) * 1000 || 0 }; ==> return { wait: 0 };
+src/v1.ts :: win.removeEventListener("message", on); ==> {}
+src/v1.ts :: if (ws !== this.#ws) return; // a socket the lib already left (close(), a newer attempt) ==> // the guard off
+src/v1.ts :: if (ws === this.#ws && ev.data instanceof ArrayBuffer) ==> if (ev.data instanceof ArrayBuffer)
+# What came before the first listener (test/connect.test.ts; the finding of the sdk2 front, 14/10).
+src/v1.ts :: early.push([msg, meta, data.length]); ==> void early;
+src/v1.ts :: for (this.#earlyBytes += data.length; this.#earlyBytes > EARLY_MAX_BYTES; ) { ==> for (this.#earlyBytes += data.length; false; ) {
+src/v1.ts :: this.#early = null; ==> {}
+
+# Decision of 15/10 (test/connect.test.ts): devui:closed through the portal's port.
+src/v1.ts :: heldPort?.postMessage({ type: "devui:closed", code }); ==> void code;
+src/v1.ts :: { revoked: 4403, unlinked: 4410, blocked: 4451 }; ==> { revoked: 4403, unlinked: 4410, replaced: 4409, closed: 1000 };
+# Decision of 16/10 (test/connect.test.ts): s.storage through the portal's port (devui:storage).
+src/v1.ts :: port.postMessage({ type: "devui:storage", v: 1, id, op, ...extra }); ==> port.postMessage({ type: "devui:storage", id, op, ...extra });
+src/v1.ts :: m.type !== "devui:storage" || m.id !== id) return; ==> m.type !== "devui:storage") return;
+src/v1.ts :: if (m.ok === true) done(() => resolve(m)); ==> if (true) done(() => resolve(m));
+src/v1.ts :: BUSY: "RATE_LIMITED" }; ==> BUSY: "TIMEOUT" };
+src/v1.ts :: key.length > MAX_KEY) throw new DevuiError("INVALID"); ==> key.length > MAX_KEY + 1) throw new DevuiError("INVALID");
+src/v1.ts :: if (typeof text !== "string") throw new DevuiError("INVALID"); // undefined, a function ==> // no check
+src/v1.ts :: if (typeof m.value !== "string") return undefined; ==> if (m.value === undefined) return undefined;
+src/v1.ts :: const timer = setTimeout(() => done(() => reject(new DevuiError("TIMEOUT"))), waitMs); ==> const timer = setTimeout(() => {}, waitMs);
+src/v1.ts :: if (!port) throw new DevuiError("UNAVAILABLE"); ==> if (!port) return {};
+src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose };
+
+# T10.2 (test/f1.test.ts): a tab hidden for 5 min closes and stops dialing; shown, it opens at once.
+src/v1.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 240_000;
+src/v1.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 360_000;
+src/v1.ts :: this.#doc?.addEventListener("visibilitychange", this.#vis); ==> void 0;
+src/v1.ts :: this.#visibility(); // a page opened hidden counts from now ==> // only the events
+src/v1.ts :: clearTimeout(this.#hideTimer); // a new count ==> // a new count
+src/v1.ts :: if (this.#doc?.hidden) { ==> if (!1) {
+src/v1.ts :: this.#hiddenAt ||= now; ==> this.#hiddenAt = now;
+src/v1.ts :: this.#hideTimer = setTimeout(() => this.#park(), this.#hiddenAt + HIDDEN_MS - now); ==> void 0;
+src/v1.ts :: if (this.#hiddenAt !== 0 && now - this.#hiddenAt >= HIDDEN_MS) this.#park(); ==> // the timer only
+src/v1.ts :: if (this.#hiddenAt !== 0 && now - ==> if (now -
+src/v1.ts :: this.#hiddenAt = 0; ==> // kept
+src/v1.ts :: this.#parked = false; ==> // still parked
+src/v1.ts :: else this.#open(); ==> else this.#backoff(0);
+src/v1.ts :: else this.#open(); ==> else void 0;
+src/v1.ts :: if (this.#reopenAt > now) ==> if (!1)
+src/v1.ts :: this.#reopenAt = now + wait; ==> // not kept
+src/v1.ts :: this.#parked = true; ==> // not parked
+src/v1.ts :: this.#dialing++; // a dial in flight is dropped ==> // kept
+src/v1.ts :: this.#clear(); // the pending reconnection and the connection's timers ==> // kept
+src/v1.ts :: ws?.close(1000); ==> void ws;
+src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#backoff(0);
+src/v1.ts :: this.#doc?.removeEventListener("visibilitychange", this.#vis); ==> void 0;
+# The token is reused only while younger than 4 min (spec §12.1); a renewed one counts from its renewal.
+src/v1.ts :: had && Date.now() - tokenAt < TOKEN_RENEW_MS ? had : await fresh() ==> had || (await fresh())
+src/v1.ts :: had = t; ==> void t;
+src/v1.ts :: tokenAt = Date.now(); ==> void 0;
+src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken, onStop, onClose, storagePort };
+# T10.2 (test/connect.test.ts): the states through the channel of the F1, and s.user.
+src/v1.ts :: const FINAL: Record<number, CloseReason> = { 4403: "revoked", ==> const FINAL: Record<number, CloseReason> = {
+src/v1.ts :: theme: theme === "light" || theme === "dark" ? theme : d.user.theme, ==> theme: typeof theme === "string" ? theme : d.user.theme,
+src/v1.ts :: typeof locale === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(locale) ? locale ==> typeof locale === "string" ? locale
+src/v1.ts :: : d.user.locale, ==> : null,
+src/v1.ts :: this.user = { ...this.user, id: ==> this.user = { locale: null, theme: null, id:
+src/v1.ts :: id: hex(t.get(TLV_USER_PSEUDONYM) as Uint8Array) ==> id: null
+# T10.2, review of 15/10 (test/f1.test.ts): the races of the hidden tab, the token and close().
+src/v1.ts :: const n = this.#dialing; ==> const n = 0;
+src/v1.ts :: if (this.state === "closed") return; // closed from a listener ==> // closed from a listener
+src/v1.ts :: if (this.state === "closed") return; // nor a page shown after it ==> // nor a page shown after it
+src/v1.ts :: this.#settle(); // a first dial that never came back ==> // none
+src/v1.ts :: clearTimeout(this.#hideTimer); // the 5 min's timer dies with it ==> // kept
+# Decisions of 15/10, T2.3 and DP38 (8) (test/connect.test.ts): the 429 session_limit is a close reason, not retried;
+# a 4401 tells the frame through the port (devui:closed 4401), and the lib still asks a fresh token.
+src/v1.ts :: if (r.status === 429 && isObj(body) && body.error === "session_limit") return { stop: "session_limit" }; ==> // retried
+src/v1.ts :: if (r.status === 429 && isObj(body) && body.error === "session_limit") ==> if (r.status === 429)
+src/v1.ts :: return { stop: "session_limit" }; ==> return { stop: "logout" };
+src/v1.ts :: this.#opts.onClose?.(code); ==> void code;
+src/v1.ts :: if (code === 4401) tell(4401); ==> if (code === 4401 || code === 1006) tell(4401);
+src/v1.ts :: if (code === 4401) tell(4401); ==> if (code === 4401) tell(4403);
+src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken: fresh, onStop, storagePort };
+# Decision of 15/10, night (test/connect.test.ts): a ticket refused with 401 twice (the login expired) tells the frame
+# devui:closed 4401, and the lib closes with logout; a 401 the fresh token clears tells nothing.
+src/v1.ts :: if (r.status === 401 && d?.state !== "closed") tell(4401); ==> // no notice
+src/v1.ts :: if (r.status === 401 && d?.state !== "closed") tell(4401); ==> if (r.status === 401 && d?.state !== "closed") tell(4403);
+src/v1.ts :: if (r.status === 401 && d?.state !== "closed") tell(4401); ==> if (r.status >= 401 && d?.state !== "closed") tell(4401);
+src/v1.ts :: if (r.status === 401 && tries === 0) { ==> if (r.status === 401 && tries === 0) { tell(4401);
+src/v1.ts :: && d?.state !== "closed") tell(4401); ==> ) tell(4401);
+# F2 T5.2 (spec §13b.3, P56; D20, DP23): the last state in the WELCOME (the vectors browser/welcome/last-state*) and
+# lastKnown, at the open and live, with the cloud's time (f1.test.ts).
+src/rx.ts :: 0x7e: -4096, // LAST_STATE: 0 to 4,096 B (D20) ==> 0x7e: -4097, // LAST_STATE
+src/rx.ts :: 0x7d: 8, // LAST_STATE_AT_MS (F2, §13b.3) ==> 0x7d: 4, // LAST_STATE_AT_MS
+src/rx.ts :: 0x7f: 1, // LAST_STATE_FLAGS ==> 0x7f: 2, // LAST_STATE_FLAGS
+src/rx.ts :: 0x03: 8, // SERVER_TIME_MS (F2, §13b.3) ==> 0x03: 4, // SERVER_TIME_MS
+src/rx.ts :: 0x52, 0x03, 0x7e, 0x7d, 0x7f]], ==> 0x52]],
+src/v1.ts :: this.#skew = server === undefined ? 0 : server - Date.now(); ==> this.#skew = 0;
+src/v1.ts :: if (meta.state) this.#setLastKnown( ==> if (false) this.#setLastKnown(
+src/v1.ts :: if (known && known.at > at) return; ==> // always replaced
+src/v1.ts :: if (data === undefined || at === undefined || flags === undefined) { ==> if (data === undefined) {
+src/v1.ts :: (flags[0] as number) & F.TEXT ? text(data) : data.slice().buffer ==> text(data)
+src/v1.ts :: if (data !== undefined || at !== undefined || flags !== undefined) console.warn( ==> if (false) console.warn(
+# F2 T1.2 (spec §13b.4, P57): QUOTA_KIND in the ERROR, killed by the vectors browser/error/quota-kind-*
+src/rx.ts :: [T.ERROR]: [1, [0x72, 0x73, 0x74, 0x5e]], ==> [T.ERROR]: [1, [0x72, 0x73, 0x74]],
+src/rx.ts :: 0x5e: 1, // QUOTA_KIND ==> 0x5e: 2, // QUOTA_KIND
+
+# The env's portals (T14.6): https, and http only on the loopback, for the simulator (test/connect.test.ts). The narrowing
+# (no loopback at all) is killed by test/sim.test.ts, which this script does not run: it needs esbuild, outside the copy.
+src/v1.ts :: const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/; ==> const PORTAL_ORIGIN = /^(https?:\/\/[a-z0-9.-]+)(:\d+)?$/;
+src/v1.ts :: const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/; ==> const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1)[a-z0-9.-]*)(:\d+)?$/;
