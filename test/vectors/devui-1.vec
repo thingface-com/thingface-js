@@ -1,6 +1,6 @@
 # devui.1: vetores de conformidade (T1.2)
 # GERADO por gen_vectors.py; não edite à mão. Formato: README.md desta pasta.
-# 1069 casos
+# 1085 casos
 
 case codec/header
   doc Os 8 bytes do cabeçalho em little-endian.
@@ -4890,6 +4890,45 @@ case device/params/unown-sig-ignored
   expect control type=50 session=0 id=1 tlv=51:3c00
 end
 
+case device/hello-ack/unown-wifi
+  doc UNOWN_WIFI de 76 B ao lado do UNOWN_SIG no HELLO_ACK com OWNED = 0 (§13c.8, B2, P88).
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010000664c006039ce6ad226d7e5070597c6cbd6b71987afc361c4b71a0d0eb5cdd97c1b01ce8d104832cf41bd4c5613488d37188a111cc761c85186a3cc140e04bc481eb4eb2f6d236f02bbdc3b7edda9dd684c006039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4
+  expect control type=03 session=0 id=2 tlv=50:00 tlv=66:6039ce6ad226d7e5070597c6cbd6b71987afc361c4b71a0d0eb5cdd97c1b01ce8d104832cf41bd4c5613488d37188a111cc761c85186a3cc140e04bc481eb4eb2f6d236f02bbdc3b7edda9dd tlv=68:6039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4
+end
+
+case device/hello-ack/unown-wifi-wrong-size
+  doc UNOWN_WIFI com 72 B (sem a geração): 4400 (§4).
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010000684800d226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4
+  expect error code=4400 session=0 id=2
+end
+
+case device/hello-ack/unown-wifi-empty
+  doc UNOWN_WIFI vazio: 4400 (§4; o TLV tem sempre 76 B).
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010000680000
+  expect error code=4400 session=0 id=2
+end
+
+case device/hello-ack/unown-wifi-repeated
+  doc UNOWN_WIFI repetido: 4400 (§4).
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010000684c006039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4684c006039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4
+  expect error code=4400 session=0 id=2
+end
+
+case device/params/unown-wifi-ignored
+  doc UNOWN_WIFI fora do HELLO_ACK: ignorado (§4).
+  role device
+  recv 50 00 0000 01000000 684c006039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a45102003c00
+  expect control type=50 session=0 id=1 tlv=51:3c00
+end
+
 case device/owner-key/basic
   doc OWNER_KEY com o ponto, a sequência e a assinatura (F3, §13c.8, P72).
   role device
@@ -5139,6 +5178,116 @@ case owner/unown/no-keys
   stored 1791900000
   unown -
   expect limbo
+end
+
+case owner/unown-wifi/signed
+  doc O UNOWN_WIFI da geração guardada, assinado: a placa apaga a rede guardada (§13c.8, B2, P88).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a4
+  expect forget
+end
+
+case owner/unown-wifi/absent
+  doc Sem UNOWN_WIFI: a rede fica (o desvínculo sem o pedido).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi -
+  expect keep
+end
+
+case owner/unown-wifi/later-generation
+  doc De uma geração posterior à guardada: apaga, como o UNOWN_SIG.
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6312cf6ad226d7e5070597c61ffa2260e4581ce61a815f6c7549c24fc5aea9d0c1807b802adf7daae1459ecbf8a52f81cf56c9feb7f903266fa62b79a403fc5cbab78944890beeb9c3edcb17
+  expect forget
+end
+
+case owner/unown-wifi/earlier-generation
+  doc De uma geração anterior à guardada (um pedido antigo repetido): a rede fica (stale).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 5f39ce6ad226d7e5070597c60de82fcd2b835d807e85b9361e3b7e1a49e0a5a24b8ad175cb84e69a0acead0ac8870fa481c9c0f7403ab331fd2742374dd5092a693bcf094e062c4407567a6a
+  expect keep stale
+end
+
+case owner/unown-wifi/unknown-key
+  doc Assinado por uma chave que a placa não tem: a rede fica (key).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6a1657422026148b72fa98563915655df742827b31f2c64e26350a57a8c553d810071fff196dc79f9fa0c06d00305100d0880f78c038c7caa69533a6f296176e83d8cc7e6df200a708
+  expect keep key
+end
+
+case owner/unown-wifi/signature-flipped
+  doc O último byte da assinatura trocado: a rede fica (signature; o controle).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a5
+  expect keep signature
+end
+
+case owner/unown-wifi/unown-sig-as-wifi
+  doc O UNOWN_SIG da mesma geração no lugar do pedido: outro rótulo, a rede fica (signature).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ad226d7e5070597c6cbd6b71987afc361c4b71a0d0eb5cdd97c1b01ce8d104832cf41bd4c5613488d37188a111cc761c85186a3cc140e04bc481eb4eb2f6d236f02bbdc3b7edda9dd
+  expect keep signature
+end
+
+case owner/unown-wifi/other-device
+  doc O pedido da mesma geração de outro device_id: a rede fica (signature).
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ad226d7e5070597c6ee5218d6936ceb84594c48084a72ea551316c422ba2491ac56ff0067cd4a7a3c1cbf74a1ffbcc1eed4e53f9061c07375c084b1fa56b645d04184b455bb4a478f
+  expect keep signature
+end
+
+case owner/unown-wifi/next-key
+  doc Assinado pela segunda chave: apaga.
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468 04db623f1a4fcb9fe1185562b3427445c8d01600052763a458ae8d49b04d20546eda14e2216658fdbff54697ac1b16ec09335adb9de9e4fe8a226bb7ae74f3f2ac
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ac5ce3fca958473e256b90816a6a6d54296dcb715285e2fb56ad3f9a751ac6a6188a4f254b25227f65ecbe817b54d66c332cd2e2219c078d8e58a5874c1a035f38a6a7e24e00da334
+  expect forget
+end
+
+case owner/unown-wifi/no-keys
+  doc Firmware sem chave de posse: o pedido vale como veio, sem conferir.
+  role owner
+  keys -
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 1791900000
+  wifi 6039ce6ad226d7e5070597c66192453d10d2428c5ad9b324b6dfb51ec92fec7abf1e763564c75fea5f45ec4ded5ee9b4a1ee26f35feda11a03bfd82dce61e5601b40918a091b863059bd54a5
+  expect forget
+end
+
+case owner/unown-wifi/nothing-stored
+  doc Sem geração guardada: vale como veio, como o limbo sem conferência.
+  role owner
+  keys 04a6192c48eafdc451d03400e9bf22cfc6f7777146369d4ea855ab602cf3d717ac5c4d00f4ec5111ee3712095cc3d2f11b7d7c2e91a126d2d6b851a88d34ee1468
+  device 2f8b3c41a2d0e9f7c6b5a4938271605f
+  stored 0
+  wifi 6039ce6a1657422026148b72fa98563915655df742827b31f2c64e26350a57a8c553d810071fff196dc79f9fa0c06d00305100d0880f78c038c7caa69533a6f296176e83d8cc7e6df200a708
+  expect forget
 end
 
 case owner/key/accept

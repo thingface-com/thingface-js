@@ -413,9 +413,12 @@ export interface DocLike {
   removeEventListener(type: "visibilitychange", fn: () => void): void;
 }
 
-/** @internal The part of the window the lib uses: its parent and the messages that come to it. */
+/** @internal The part of the window the lib uses: its parent and the messages that come to it; and, in the app's
+ * WebView (spec §12.1, the app's transport), the bridge to the host and the function the host answers by. */
 export interface WindowLike {
   parent: unknown;
+  ReactNativeWebView?: { postMessage(text: string): void };
+  devuiHost?: (text: string) => void;
   addEventListener(type: "message", fn: (ev: PortalMessage) => void): void;
   removeEventListener(type: "message", fn: (ev: PortalMessage) => void): void;
 }
@@ -1182,6 +1185,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
  * the port is taken only from one of them and only from `window.parent`. Null when there is no parent or no port came. */
 function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLike | null> {
   const parent = win.parent as { postMessage?: (m: unknown, origin: string) => void } | null;
+  // the main document of the app's WebView has no parent: the host is the app, through the bridge
+  const bridge = !parent || parent === win ? win.ReactNativeWebView : undefined;
+  if (bridge) return appPort(win, bridge);
   if (!parent || parent === win || typeof parent.postMessage !== "function" || origins.length === 0) return Promise.resolve(null);
   return new Promise((resolve) => {
     const done = (port: PortLike | null): void => {
@@ -1207,6 +1213,78 @@ function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLi
     say();
     const hello = setInterval(say, 1000);
     const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+  });
+}
+
+/** The app's bridge as the port (spec §12.1, the app's transport): the page is the main document of the app's WebView,
+ * with no parent window nor MessageChannel. `devui:hello` goes as JSON text through the bridge, every second, until the
+ * host answers `devui:port` (exactly that) by calling `window.devuiHost(text)`; from then on the bridge is the port, with
+ * the same messages as JSON texts. JSON has no bytes: the `data` of a `devui:frame` (the vault mode) crosses as `b64`. */
+function appPort(win: WindowLike, bridge: { postMessage(text: string): void }): Promise<PortLike | null> {
+  const fns = new Set<(ev: { data: unknown }) => void>();
+  const post = (m: unknown): void => {
+    const d = isObj(m) ? m.data : undefined;
+    if (d instanceof ArrayBuffer) {
+      // in pieces: a frame as the arguments of one call would pass the engine's ceiling of arguments (65,535 in WebKit)
+      const u = new Uint8Array(d);
+      let s = "";
+      for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192));
+      m = { type: (m as { type: unknown }).type, b64: btoa(s) };
+    }
+    bridge.postMessage(JSON.stringify(m));
+  };
+  // as a MessagePort, what comes before the port is started waits for it (the host may say `devui:vault` at once)
+  let held: unknown[] | null = [];
+  const give = (m: unknown): void => {
+    for (const f of [...fns]) f({ data: m });
+  };
+  const port: PortLike = {
+    postMessage: post,
+    addEventListener: (_t, f) => void fns.add(f),
+    removeEventListener: (_t, f) => void fns.delete(f),
+    start: () => {
+      const q = held;
+      held = null;
+      q?.forEach(give);
+    },
+  };
+  return new Promise((resolve) => {
+    let open = false;
+    const say = (): void => post({ type: "devui:hello", v: 1 });
+    const done = (p: PortLike | null): void => {
+      clearInterval(hello);
+      clearTimeout(timer);
+      // only its own: a later connect() of the page may have put its function there
+      if (!p && win.devuiHost === host) delete win.devuiHost;
+      resolve(p);
+    };
+    const host = (text: string): void => {
+      let m: unknown;
+      try {
+        m = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (!isObj(m)) return;
+      if (!open) {
+        if (m.type === "devui:port" && Object.keys(m).length === 1) done(((open = true), port));
+        return;
+      }
+      if (typeof m.b64 === "string") {
+        try {
+          m = { type: m.type, data: Uint8Array.from(atob(m.b64), (c) => c.charCodeAt(0)).buffer };
+        } catch {
+          return;
+        }
+      }
+      if (held) held.push(m);
+      else give(m);
+    };
+    win.devuiHost = host;
+    // the timers before the first hello: a host that answers inside the bridge's call finds them to clear
+    const hello = setInterval(say, 1000);
+    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+    say();
   });
 }
 
