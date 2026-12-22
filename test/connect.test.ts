@@ -650,8 +650,8 @@ test("P82: what JSON does not take is INVALID before the port; no answer is TIME
 });
 
 /** The lib connected through a frame whose window has `extra`, and the portal's side of its port. */
-async function framed(extra: Partial<WindowLike>, ticket: (token: string, n: number) => Answer = () => ({ status: 200, body: { ticket: "T-9" } }), more: Partial<ConnectOptions> = {}) {
-  FakeWS.greet = (ws) => ws.push(0x70, 0, 1, welcome());
+async function framed(extra: Partial<WindowLike>, ticket: (token: string, n: number) => Answer = () => ({ status: 200, body: { ticket: "T-9" } }), more: Partial<ConnectOptions> = {}, greet = (ws: FakeWS): void => ws.push(0x70, 0, 1, welcome())) {
+  FakeWS.greet = greet;
   const f = frame();
   Object.assign(f.win, extra);
   const h = http(ticket);
@@ -1093,4 +1093,146 @@ test("T22.4: a time zone the engine takes that is not an IANA name (an offset) k
   ch.port2.postMessage({ type: "devui:user", locale: null, theme: null, time_zone: "+03:00" });
   await tick(20);
   assert.equal(d.user.timeZone, "Etc/GMT+3");
+});
+
+// ---- 22/12/2026: `devui:presence`, the device's presence changed, through the portal's port ----
+
+/** The `devui:presence` the frame got from `from` on. */
+const notices = (got: unknown[], from = 0) => got.slice(from).filter((m) => (m as { type?: string }).type === "devui:presence");
+const NOTICE = { type: "devui:presence" };
+const welcomeWith = (on: number) => tlvs([0x60, u8(1)], [0x77, u8(1)], [0x61, new Uint8Array(8)], [0x78, u8(on)]);
+/** The relay's ids only grow in a connection. */
+let relayId = 100;
+/** EVENT presence of the relay, on `device`. */
+const said = (ws: FakeWS, on: number, device = 0) => ws.push(0x71, 0, relayId++, tlvs([0x7a, u8(1)], [0x78, u8(on)]), device);
+
+test("devui:presence: each change the relay tells goes to the frame, bare; the first WELCOME and a repeated one do not", async (t) => {
+  const { d, got, ch } = await framed({});
+  t.after(() => (d.close(), ch.port1.close()));
+  await tick(20);
+  assert.deepEqual(notices(got), [], "the first WELCOME is no change");
+  said(last(), 1); // what the WELCOME had said
+  last().push(0x71, 0, relayId++, tlvs([0x7a, u8(2)], [0x30, new Uint8Array(32)])); // EVENT update: not the presence
+  await tick(20);
+  assert.deepEqual(notices(got), [], "nothing changed");
+  said(last(), 0);
+  await until(() => notices(got).length === 1, "the device left");
+  said(last(), 0); // offline again: the same
+  await tick(20);
+  assert.deepEqual(notices(got), [NOTICE], "exactly the type, once");
+  said(last(), 1);
+  await until(() => notices(got).length === 2, "the device came back");
+  assert.deepEqual(notices(got), [NOTICE, NOTICE]);
+});
+
+test("devui:presence: a first WELCOME with the device offline does not tell; the device coming does", async (t) => {
+  const { d, got, ch } = await framed({}, undefined, {}, (ws) => ws.push(0x70, 0, 1, welcomeWith(0)));
+  t.after(() => (d.close(), ch.port1.close()));
+  await tick(20);
+  assert.equal(d.state, "offline");
+  assert.deepEqual(notices(got), []);
+  said(last(), 1);
+  await until(() => notices(got).length === 1, "the device came");
+});
+
+test("devui:presence: a reconnection tells only when the WELCOME brings another presence; the lib's own drop never does", async (t) => {
+  const { d, got, ch } = await framed({});
+  t.after(() => (d.close(), ch.port1.close()));
+  const back = async (on: number): Promise<void> => {
+    const ws = last();
+    FakeWS.greet = (w) => w.push(0x70, 0, 1, welcomeWith(on));
+    ws.drop(1006);
+    assert.equal(d.state, "reconnecting");
+    await until(() => last() !== ws && d.state === (on ? "online" : "offline"), "reconnected");
+    await tick(20);
+  };
+  await back(1);
+  assert.deepEqual(notices(got), [], "the same presence");
+  await back(0);
+  assert.deepEqual(notices(got), [NOTICE], "it left while the lib was away");
+  await back(0);
+  assert.equal(notices(got).length, 1, "still offline");
+  await back(1);
+  assert.equal(notices(got).length, 2, "it came back while the lib was away");
+  last().drop(4403);
+  await until(() => got.some((m) => (m as { type?: string }).type === "devui:closed"), "devui:closed");
+  await tick(20);
+  assert.equal(notices(got).length, 2, "closed is not the presence");
+});
+
+test("devui:presence: ERROR OFFLINE and the device's DATA move the state, not the presence; the relay's next word still tells", async (t) => {
+  const { d, got, ch } = await framed({});
+  t.after(() => (d.close(), ch.port1.close()));
+  last().push(0x7f, 0, 0, tlvs([0x72, new Uint8Array([4503 & 0xff, 4503 >> 8])]));
+  assert.equal(d.state, "offline");
+  await tick(20);
+  assert.deepEqual(notices(got), [], "an ERROR is not the presence");
+  said(last(), 0); // the state is offline already, and the presence changes now
+  await until(() => notices(got).length === 1, "the EVENT after the ERROR");
+  last().push(0x20, 0x04, relayId++, new TextEncoder().encode("oi"));
+  assert.equal(d.state, "online");
+  await tick(20);
+  assert.equal(notices(got).length, 1, "a DATA is not the presence");
+  said(last(), 1); // the state is online already
+  await until(() => notices(got).length === 2, "the EVENT after the DATA");
+});
+
+test("devui:presence: on an app's page, a change of any of its devices tells, each against its own last word", async (t) => {
+  const app = (bomba: number, caixa: number) => (ws: FakeWS): void => {
+    const list = new Uint8Array(["bomba", "caixa"].flatMap((a) => [0, a.length, ...new TextEncoder().encode(a)]));
+    ws.push(0x70, 0, 1, tlvs([0x60, u8(1)], [0x61, new Uint8Array(8)], [0x83, list]));
+    ws.push(0x70, 0, 2, welcomeWith(bomba), 1);
+    ws.push(0x70, 0, 3, welcomeWith(caixa), 2);
+  };
+  const { d, got, ch } = await framed({}, undefined, {}, app(1, 0));
+  t.after(() => (d.close(), ch.port1.close()));
+  await tick(20);
+  assert.deepEqual([d.device("bomba")?.state, d.device("caixa")?.state], ["online", "offline"]);
+  assert.deepEqual(notices(got), [], "the first WELCOME of each, one online and the other not");
+  said(last(), 1, 1);
+  said(last(), 0, 2);
+  await tick(20);
+  assert.deepEqual(notices(got), [], "each repeats its own");
+  said(last(), 1, 2);
+  await until(() => notices(got).length === 1, "the second device came");
+  said(last(), 0, 1);
+  await until(() => notices(got).length === 2, "the first one left");
+  // while the lib was away, only the second changed
+  const ws = last();
+  FakeWS.greet = app(0, 0);
+  ws.drop(1006);
+  await until(() => last() !== ws && d.device("caixa")?.state === "offline", "reconnected");
+  await tick(20);
+  assert.deepEqual(notices(got), [NOTICE, NOTICE, NOTICE]);
+});
+
+test("devui:presence: a port that throws is swallowed, and the page still hears the state", async (t) => {
+  const { d, ch } = await framed({});
+  t.after(() => d.close());
+  let tried = 0;
+  ch.port1.postMessage = () => {
+    tried++;
+    throw new Error("the port is gone");
+  };
+  said(last(), 0);
+  assert.equal(tried, 1);
+  assert.equal(d.state, "offline");
+  said(last(), 1);
+  assert.equal(d.state, "online");
+});
+
+test("devui:presence: in the local mode there is no port, and nothing is told, to the window nor to the bridge", async (t) => {
+  FakeWS.greet = (ws) => ws.push(0x70, 0, 1, welcome());
+  const f = frame();
+  const bridge: string[] = [];
+  Object.assign(f.win, { ReactNativeWebView: { postMessage: (x: string) => bridge.push(x) } });
+  const h = http(() => assert.fail("no ticket"), { mode: "local", portalOrigins: [] });
+  const d = await connect(opts({ fetch: h.fetch, window: f.win }));
+  t.after(() => d.close());
+  assert.equal(d.transport, "local");
+  said(last(), 0);
+  assert.equal(d.state, "offline");
+  said(last(), 1);
+  await tick(20);
+  assert.deepEqual([f.posted, bridge], [[], []]);
 });

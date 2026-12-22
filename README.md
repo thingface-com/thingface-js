@@ -11,7 +11,10 @@ its plan allows; the lib does not retry it, and the page may say so and call `co
 of the portal's port (`devui:token`, `devui:storage`, and `devui:closed` with 4403, 4410, 4451 or 4401) are in §12.1
 of the devui.1 spec, in `thingface-hub` (`docs/protocol/devui-1.md`). The lib sends `devui:closed` 4401 when the relay closes with
 4401 (it still asks for a fresh token and reconnects), and when the ticket refuses a fresh token too with 401 (the
-login expired: the lib closes with `logout`), so the frame reloads once and then says the session expired.
+login expired: the lib closes with `logout`), so the frame reloads once and then says the session expired. It also
+sends `{"type":"devui:presence"}`, with no data, each time the relay tells (EVENT or WELCOME) a presence of a device
+other than the last one it told, so the host reads the device's state at once; never for the first WELCOME, nor for the
+lib's own `reconnecting` or `closed`, and never in the local mode, which has no port (decision of 22/12/2026).
 
 The vault mode (spec §12.1 and §13i of devui.1, proposal P79, F3 T8.3): for a device of a product with end-to-end
 encryption, the portal's first message on the port is `devui:vault`, and from then on the lib asks no token and no

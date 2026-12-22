@@ -150,6 +150,12 @@ export function createPortal(o) {
       o.closed?.(m.code);
       return;
     }
+    if (m.type === "devui:presence") {
+      const bad = shape(m, ["type"]);
+      if (bad) return refuse(`devui:presence fora da forma (${bad}): ignorado (§12.1)`);
+      o.log("a moldura avisou: a presença do dispositivo mudou (o portal lê o estado de novo na hora)", false);
+      return;
+    }
     if (m.type === "devui:link") {
       const bad = shape(m, ["type", "v", "url"]) ?? (m.v === 1 ? null : `v = ${JSON.stringify(m.v)}, não 1`) ?? badLink(m.url, o.labelOrigin);
       if (bad) return refuse(`devui:link fora da forma ou da regra (${bad}): descartado, nada na tela (§12.1)`);
@@ -167,7 +173,7 @@ export function createPortal(o) {
       });
       return;
     }
-    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:link): sem resposta`);
+    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:presence, devui:link): sem resposta`);
   }
 
   return {

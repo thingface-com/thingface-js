@@ -3,7 +3,7 @@
  * with no board and no cloud. The bundle talks to it through the same contract the portal gives it (devui-1.md §12.1):
  *
  * - the portal's page, at http://127.0.0.1:<port>/, frames the bundle and gives it the MessageChannel port
- *   (`devui:hello`, `devui:port`, `devui:token`, `devui:storage`, `devui:closed`), with a panel of the device;
+ *   (`devui:hello`, `devui:port`, `devui:token`, `devui:storage`, `devui:closed`, `devui:presence`), with a panel of the device;
  * - the label's origin, http://localhost:<port>/, serves the bundle under `/_t/<credential>/` (an absolute path does
  *   not open, as in the cloud), in an opaque origin (CSP `sandbox` without `allow-same-origin`), the lib at
  *   `/_devui/v1.js`, `/_devui/env`, `POST /_devui/ticket` and the WebSocket `/_devui/ws` (devui-web.1);

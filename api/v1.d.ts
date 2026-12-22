@@ -52,6 +52,12 @@
  * right after says the session expired, with no loop (decision of 15/10, DP38 (8)). A ticket refused with 401 twice
  * (the login expired) tells the frame the same 4401, and the lib closes with `logout` (decision of 15/10, night).
  *
+ * And the presence (decision of 22/12/2026): each time the relay tells, in an EVENT or in a WELCOME, a presence other
+ * than the last one it told for that device, the lib posts `{type: "devui:presence"}`, with nothing else, and the host
+ * reads the device's state again at once. The first WELCOME is no change; the one of a reconnection is, when the
+ * presence changed while the lib was away. The lib's own state (`reconnecting`, `closed`), an ERROR OFFLINE and a DATA
+ * of the device are not the presence. On an app's page, each of its devices counts; in the local mode, no port.
+ *
  * The vault mode (spec §12.1 and §13i, proposal P79, F3 T8.3): when the portal's first message on the port is
  * `devui:vault` (exactly that), the port is the channel: no token, no ticket, and `devui:open` in the place of the
  * WebSocket (`devui:opened`, `devui:frame`, `devui:close` back). The portal's frame runs the handshake and encrypts

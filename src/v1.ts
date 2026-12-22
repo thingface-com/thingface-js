@@ -52,6 +52,12 @@
  * right after says the session expired, with no loop (decision of 15/10, DP38 (8)). A ticket refused with 401 twice
  * (the login expired) tells the frame the same 4401, and the lib closes with `logout` (decision of 15/10, night).
  *
+ * And the presence (decision of 22/12/2026): each time the relay tells, in an EVENT or in a WELCOME, a presence other
+ * than the last one it told for that device, the lib posts `{type: "devui:presence"}`, with nothing else, and the host
+ * reads the device's state again at once. The first WELCOME is no change; the one of a reconnection is, when the
+ * presence changed while the lib was away. The lib's own state (`reconnecting`, `closed`), an ERROR OFFLINE and a DATA
+ * of the device are not the presence. On an app's page, each of its devices counts; in the local mode, no port.
+ *
  * The vault mode (spec §12.1 and §13i, proposal P79, F3 T8.3): when the portal's first message on the port is
  * `devui:vault` (exactly that), the port is the channel: no token, no ticket, and `devui:open` in the place of the
  * WebSocket (`devui:opened`, `devui:frame`, `devui:close` back). The portal's frame runs the handshake and encrypts
@@ -424,6 +430,9 @@ export interface ConnectOptions {
   /** @internal Called with each close code of the relay, before the lib acts on it; connect() uses it to tell the
    * frame of a 4401 (`devui:closed`), so the portal reloads it once (DP38 (8)). */
   onClose?: (code: number) => void;
+  /** @internal Called when the relay tells, for a device, a presence other than the last one it told; connect() uses it
+   * to tell the frame (`devui:presence`), so the portal reads the device's state at once. */
+  onPresence?: () => void;
   /** @internal The page's fetch and window (the portal's port), injected in the tests. */
   fetch?: (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; cache?: "no-store"; credentials?: "omit" | "same-origin" }) => Promise<{ ok: boolean; status: number; headers: { get(n: string): string | null }; json(): Promise<unknown> }>;
   /** @internal */
@@ -601,6 +610,8 @@ export class Device {
   /** F0: every tab with the development secret is the owner (D19); the WELCOME says it in the F1. */
   user: User = { id: null, role: "owner", canSend: true, locale: null, theme: null, timeZone: null };
   presence: Presence = { since: null, reason: null };
+  /** The last PRESENCE the relay told, whatever `state` became since (an ERROR OFFLINE, a DATA, a drop). */
+  #told: number | undefined;
   /** Why the lib closed for good; null while it runs. */
   closeReason: CloseReason | null = null;
   readonly transport: Transport = "cloud";
@@ -1193,6 +1204,9 @@ export class Device {
   #presence(t: Tlvs): void {
     const on = num(t.get(TLV_PRESENCE));
     if (on === undefined) return;
+    const was = this.#told;
+    this.#told = on;
+    if (was !== undefined && was !== on) this.#opts.onPresence?.();
     this.presence = { since: num(t.get(TLV_SINCE_MS)) ?? null, reason: num(t.get(TLV_REASON)) ?? null };
     this.#setState(on === 1 ? "online" : "offline");
   }
@@ -1686,7 +1700,8 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
   const http = opts.fetch ?? g.fetch;
   const win = opts.window ?? g.window;
   let port: Promise<PortLike | null> | null = null;
-  /** The port once it arrived: a `devui:closed` goes to it when the channel closes for a revocation. */
+  /** The port once it arrived: a `devui:closed` goes to it when the channel closes for a revocation, and a
+   * `devui:presence` when a device's presence changes. */
   let heldPort: PortLike | null = null;
   /** The board serves the page itself (F3 T9.2, spec §13g, P77): no portal, token nor ticket; its login is a cookie. */
   let local = false;
@@ -1753,14 +1768,17 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
     return [t, !later];
   };
   const fresh = async (): Promise<string | null> => (await ask())[0];
-  /** `devui:closed` with the close code to the frame, through the port (§12.1), when the port came. */
-  const tell = (code: number): void => {
+  /** A notice to the frame, through the port (§12.1), when the port came. */
+  const post = (m: object): void => {
     try {
-      heldPort?.postMessage({ type: "devui:closed", code });
+      heldPort?.postMessage(m);
     } catch {
       // the port is gone: nothing to tell
     }
   };
+  /** `devui:closed` with the close code. */
+  const tell = (code: number): void => post({ type: "devui:closed", code });
+  const onPresence = (): void => post({ type: "devui:presence" });
   const dial = async (): Promise<Dialed> => {
     if (!opts.getToken) {
       // a 401 (the board's login ended) has no portal either: the token's way below stops with `logout`
@@ -1833,7 +1851,7 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
   };
   // `s.storage` waits for the port the first dial asked for; none (no portal's frame), UNAVAILABLE
   const storagePort = (): Promise<PortLike | null> => port ?? Promise.resolve(heldPort);
-  const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort, tokenAt: () => (had ? tokenAt : undefined), redial: () => !heldPort?.vault };
+  const o: ConnectOptions = { ...opts, onPresence, getToken: fresh, onStop, onClose, storagePort, tokenAt: () => (had ? tokenAt : undefined), redial: () => !heldPort?.vault };
   if (!opts.window) mediateLinks(g.window as unknown as LinkWindow | undefined, storagePort, () => local);
   return new Promise((resolve) => {
     d = new Device(dial, "", o, () => resolve(d as Device));

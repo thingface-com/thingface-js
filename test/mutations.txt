@@ -117,7 +117,7 @@ src/v1.ts :: for (this.#earlyBytes += data.length; this.#earlyBytes > EARLY_MAX_
 src/v1.ts :: this.#early = null; ==> {}
 
 # Decision of 15/10 (test/connect.test.ts): devui:closed through the portal's port.
-src/v1.ts :: heldPort?.postMessage({ type: "devui:closed", code }); ==> void code;
+src/v1.ts :: post({ type: "devui:closed", code }); ==> void code;
 src/v1.ts :: { revoked: 4403, replaced: 4409, unlinked: 4410, blocked: 4451 }; ==> { revoked: 4403, replaced: 4409, unlinked: 4410, closed: 1000 };
 # Decision of 16/10 (test/connect.test.ts): s.storage through the portal's port (devui:storage).
 src/v1.ts :: port.postMessage({ ...msg, v: 1, id }); ==> port.postMessage({ ...msg, id });
@@ -194,7 +194,7 @@ src/v1.ts :: doc.removeEventListener("resume", h.resume); ==> void 0;
 src/v1.ts :: had && Date.now() - tokenAt < TOKEN_RENEW_MS ? [had, true] : await ask() ==> had ? [had, true] : await ask()
 src/v1.ts :: had = t; ==> void t;
 src/v1.ts :: tokenAt = asked; ==> void 0;
-src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort, ==> const o: ConnectOptions = { ...opts, getToken: () => (opts.getToken ? opts.getToken() : fromPortal(() => {})), onStop, onClose, storagePort,
+src/v1.ts :: const o: ConnectOptions = { ...opts, onPresence, getToken: fresh, onStop, onClose, storagePort, ==> const o: ConnectOptions = { ...opts, onPresence, getToken: () => (opts.getToken ? opts.getToken() : fromPortal(() => {})), onStop, onClose, storagePort,
 # 22/12 (test/f1.test.ts): the renewal comes at the token's 4 min, counted from the ask, not 4 min after the open; a
 # failed one waits 4 min more; a token already older than 4 min is renewed TOKEN_RENEW_MIN_MS after the open.
 # Not listed, equivalent: "(had ? tokenAt : undefined)" => "tokenAt". Without a token (the vault mode, the board's
@@ -278,3 +278,19 @@ src/v1.ts :: tokenAt: () => (had ? tokenAt : undefined), redial: () => !heldPort
 src/v1.ts :: redial: () => !heldPort?.vault }; ==> redial: () => true };
 src/v1.ts :: had = null; // the dial asks a fresh one ==> // kept
 src/v1.ts :: had = null; // refused: never reused ==> // kept
+
+# 22/12 (test/connect.test.ts, test/vault-lib.test.ts): devui:presence through the port, each time the relay tells a
+# presence other than the last one it told for that device; never the first one, nor what only moves the lib's state.
+src/v1.ts :: if (was !== undefined && was !== on) this.#opts.onPresence?.(); ==> // no notice
+src/v1.ts :: if (was !== undefined && was !== on) ==> if (was !== on)
+src/v1.ts :: if (was !== undefined && was !== on) ==> if (was !== undefined)
+src/v1.ts :: if (was !== undefined && was !== on) ==> if (was && was !== on)
+src/v1.ts :: if (was !== undefined && was !== on) ==> if (was !== undefined && !on && was !== on)
+src/v1.ts :: if (was !== undefined && was !== on) ==> if (was !== undefined && !this.#root && was !== on)
+src/v1.ts :: const was = this.#told; ==> const was = this.state === "online" ? 1 : this.state === "offline" ? 0 : undefined;
+src/v1.ts :: this.#told = on; ==> this.#told ??= on;
+src/v1.ts :: const was = this.#told; ==> const was = (this.#root ?? this).#told; (this.#root ?? this).#told = on;
+src/v1.ts :: post({ type: "devui:presence" }); ==> post({ type: "devui:presence", v: 1 });
+src/v1.ts :: { ...opts, onPresence, getToken: fresh, ==> { ...opts, getToken: fresh,
+src/v1.ts :: heldPort?.postMessage(m); ==> if (!heldPort?.vault) heldPort?.postMessage(m);
+src/v1.ts :: // the port is gone: nothing to tell ==> throw new Error();

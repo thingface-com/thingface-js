@@ -160,6 +160,18 @@ test("M2.2: o devui:user e o devui:closed passam pela ponte", async () => {
   d.close();
 });
 
+test("22/12: a mudança de presença vai ao app pela ponte (devui:presence, só o type)", async () => {
+  const w = webview();
+  const { d } = await hosted(w);
+  const avisos = () => w.posted.filter((x) => x.includes("devui:presence"));
+  assert.deepEqual(avisos(), [], "the first WELCOME is no change");
+  last().push(0x71, 0, 2, tlvs([0x7a, u8(1)], [0x78, u8(0)]));
+  assert.deepEqual(avisos(), ['{"type":"devui:presence"}']);
+  last().push(0x71, 0, 3, tlvs([0x7a, u8(1)], [0x78, u8(1)]));
+  assert.equal(avisos().length, 2);
+  d.close();
+});
+
 test("M2.2: no modo cofre, os quadros cruzam a ponte em base64", async () => {
   const w = webview();
   const h = http();

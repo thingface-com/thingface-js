@@ -156,6 +156,7 @@ test("aceite: o bundle de exemplo roda contra o simulador, sem placa, pelo contr
   sim.device.setOnline(true);
   await until(() => el("estado").textContent === "online", "online de novo");
   assert.deepEqual(sim.log.filter((e) => e.kind === "refused"), [], "nothing out of the protocol in the example");
+  await until(() => b.portalLog.filter((e) => /presença do dispositivo mudou/.test(e.text)).length === 2, "os dois avisos de presença no portal");
   assert.deepEqual(b.portalLog.filter((e) => e.refused), []);
   assert.ok(sim.log.some((e) => e.kind === "in" && e.text.includes('{"led":true}')), "the device got the page's send");
 
@@ -352,12 +353,14 @@ test("controle: o portal do simulador recusa a mensagem da porta fora da forma, 
   const answers: unknown[] = [];
   p.addEventListener("message", (e) => answers.push((e as MessageEvent).data));
   p.start();
+  p.postMessage({ type: "devui:presence", on: false });
   p.postMessage({ type: "devui:token", id: 7, extra: true });
   p.postMessage({ type: "devui:token", id: 8 });
   await until(() => answers.length > 0, "a resposta do token");
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(answers, [{ type: "devui:token", id: 8, token: "a.b.c", locale: null, theme: null, time_zone: null }], "only the one in shape is answered");
   assert.ok(log.some((e) => e.refused && /devui:token fora da forma \(campo a mais: extra\)/.test(e.text)));
+  assert.ok(log.some((e) => e.refused && /devui:presence fora da forma \(campo a mais: on\)/.test(e.text)));
   p.close();
   portal.reset();
 });

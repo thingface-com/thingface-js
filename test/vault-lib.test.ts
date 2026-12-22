@@ -160,6 +160,35 @@ test("modo cofre: o 4401 pela porta fecha a lib com logout, sem abrir de novo (o
   }
 });
 
+test("modo cofre: a mudança de presença avisa a moldura pela porta do cofre (devui:presence), e o canal segue", async (t) => {
+  const p = await portal();
+  const d = await connect(p.opts);
+  t.after(() => d.close());
+  const avisos = () => p.doPortal.filter((m) => (m as { type: string }).type === "devui:presence");
+  const evento = (on: number) => {
+    const r = p.relays.at(-1) as Relay;
+    r.push(fr(0x71, 0, r.id++, Buffer.from([0x7a, 1, 0, 1, 0x78, 1, 0, on])));
+  };
+  const led = await paginaDoLed(d);
+  await led.alternar();
+  await until(() => led.aceso(), "o canal cifrado de pé");
+  assert.deepEqual(avisos(), [], "o primeiro WELCOME não é mudança");
+  evento(0);
+  await until(() => avisos().length === 1, "a placa caiu");
+  evento(1);
+  await until(() => avisos().length === 2 && d.state === "online", "a placa voltou");
+  assert.deepEqual(avisos(), [{ type: "devui:presence" }, { type: "devui:presence" }]);
+  // the tunnel takes the notice for nothing: the channel still goes, encrypted by the new handshake
+  await led.alternar();
+  await until(() => !led.aceso(), "o eco depois da volta");
+  assert.equal(p.relays.length, 1);
+  // the lib's own drop, back with the same presence: no notice
+  p.relays[0]?.onclose?.({ code: 1006 });
+  await until(() => p.relays.length === 2 && d.state === "online", "reconectada");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(avisos().length, 2);
+});
+
 test("sem o devui:vault, a lib segue pelo token (o controle: o portal de antes)", async () => {
   const p = await portal({ vault: false });
   const d = await connect({ ...p.opts, WebSocket: class {
