@@ -272,6 +272,36 @@ test("a socket the lib already left (close() before its WELCOME) never brings th
   }
 });
 
+test("a socket the lib already left for a newer attempt opens late: it never takes the page online for the new one", async () => {
+  // the other half of the guard in onopen (mutation of the lib's test/mutations.txt, which survived the night run of
+  // 21/12): after a close() the deadline refuses by itself (#at), but while the lib dials again nothing else stops it.
+  // The old socket drops before it opens, the new one never opens here; the old one's late open must not arm the
+  // WELCOME deadline, whose F0 would say "online" with no socket open.
+  FakeWS.greet = (ws) => ws.push(0x70, 0, 1, welcome());
+  const h = http(() => ({ status: 200, body: { ticket: "T-6" } }));
+  const d = await connect(opts({ fetch: h.fetch, getToken: () => TOKEN, welcomeMs: 30 }));
+  assert.equal(d.state, "online");
+  FakeWS.greet = null;
+  const n = FakeWS.all.length;
+  FakeWS.openDelay = 60;
+  try {
+    last().drop(1006);
+    await until(() => FakeWS.all.length === n + 1, "the next socket");
+    const old = last();
+    FakeWS.openDelay = 600; // the newer attempt stays connecting for the rest of the test
+    old.drop(1006); // left before it opened: the lib dials again
+    await until(() => FakeWS.all.length === n + 2, "the newer socket");
+    const newer = last();
+    await until(() => old.readyState === 1, "the old socket opened late");
+    await tick(120);
+    assert.equal(newer.readyState, 0, "the newer socket is still connecting");
+    assert.notEqual(d.state, "online", "the late open of the old socket did not take the page online");
+  } finally {
+    FakeWS.openDelay = 0;
+    d.close();
+  }
+});
+
 test("what the device sends before the page listens reaches the first listener, in order, the newest up to 64 KiB", async () => {
   // a relay of the F0 (no WELCOME): the state the device sends as the session opens comes during the lib's wait
   let id = 1;

@@ -66,9 +66,10 @@ async function portal(o: { vault?: boolean; boardPsk?: Buffer; user?: Record<str
   p2.addEventListener("message", (ev) => {
     doPortal.push(ev.data);
     const m = ev.data as { type?: string; id?: number };
-    // the portal of the vault mode never answers a devui:token; the one of before answers none (null) at once
+    // the portal of the vault mode never answers a devui:token; the one of before answers at once that the session is
+    // over (a plain null is no token for now, and the lib would go on reconnecting: proposal of 22/12/2026)
     if (m.type !== "devui:token") tunnel.fromLib(ev.data);
-    else if (o.vault === false) p2.postMessage({ type: "devui:token", id: m.id, token: null });
+    else if (o.vault === false) p2.postMessage({ type: "devui:token", id: m.id, token: null, error: "ended" });
   });
   const parent = {
     postMessage: (m: unknown) => {
@@ -144,6 +145,21 @@ test("modo cofre: o PSK errado (ALERT 1) fecha a lib com revoked e avisa a moldu
   assert.ok(p.doPortal.some((m) => JSON.stringify(m) === JSON.stringify({ type: "devui:closed", code: 4403 })));
 });
 
+test("modo cofre: o 4401 pela porta fecha a lib com logout, sem abrir de novo (o túnel já pediu o token dele)", async () => {
+  const p = await portal();
+  const d = await connect(p.opts);
+  assert.equal(d.state, "online");
+  try {
+    p.port.postMessage({ type: "devui:close", code: 4401 });
+    await until(() => p.doPortal.some((m) => JSON.stringify(m) === JSON.stringify({ type: "devui:closed", code: 4401 })), "o devui:closed");
+    await until(() => d.state === "closed", "fechada");
+    assert.equal(d.closeReason, "logout");
+    assert.equal(p.doPortal.filter((m) => (m as { type: string }).type === "devui:open").length, 1);
+  } finally {
+    d.close(); // a lib that goes on reconnecting would keep the test's process alive
+  }
+});
+
 test("sem o devui:vault, a lib segue pelo token (o controle: o portal de antes)", async () => {
   const p = await portal({ vault: false });
   const d = await connect({ ...p.opts, WebSocket: class {
@@ -159,7 +175,7 @@ test("sem o devui:vault, a lib segue pelo token (o controle: o portal de antes)"
     send() {}
     close() {}
   } });
-  // the portal of the test answers no token: the lib closes with logout, and never opened by the port
+  // the portal of the test answers that the session is over: the lib closes with logout, and never opened by the port
   assert.equal(d.closeReason, "logout");
   assert.ok(!p.doPortal.some((m) => (m as { type: string }).type === "devui:open"));
 });
@@ -176,7 +192,7 @@ test("devui:vault fora da forma exata não liga o modo cofre", async () => {
   b.addEventListener("message", (ev) => {
     got.push(ev.data);
     const m = ev.data as { type?: string; id?: number };
-    if (m.type === "devui:token") b.postMessage({ type: "devui:token", id: m.id, token: null });
+    if (m.type === "devui:token") b.postMessage({ type: "devui:token", id: m.id, token: null, error: "ended" });
   });
   const parent = {
     postMessage: (m: unknown) => {

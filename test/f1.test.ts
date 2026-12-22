@@ -940,3 +940,140 @@ test("T10.2 review: connect() settles when a page opened hidden parks with its f
   assert.equal(dev.state, "online");
   dev.close();
 });
+
+// ---- 22/12: the first renewal after a reconnection counts from the token's age, not from the open ----
+
+/** A relay of the F1 that keeps the token's deadline (spec §12.1): the ticket carries the token, the connection lives
+ * until its `exp` (its issue + 300 s) + 60 s, a TOKEN moves that to the new token's, and past it the relay closes with
+ * 4401. Each token comes out when the lib asks for it; `hold` keeps the next answer until `release`; the asks in
+ * `refuse` (counted from 1) get none. */
+function tokenRelay(refuse: number[] = []) {
+  const issued = new Map<string, number>();
+  const asked: number[] = [];
+  const closed4401: number[] = [];
+  let held: (() => void) | null = null;
+  let hold = false;
+  const getToken = (): Promise<string | null> => {
+    const t = `t${asked.length + 1}.x.y`;
+    issued.set(t, Date.now());
+    asked.push(Date.now());
+    if (refuse.includes(asked.length)) return Promise.resolve(null);
+    if (!hold) return Promise.resolve(t);
+    hold = false;
+    return new Promise((r) => (held = () => r(t)));
+  };
+  const fetch: NonNullable<ConnectOptions["fetch"]> = async (_url, init) => {
+    const token = JSON.parse(init.body ?? "{}").token as string;
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ticket: `T-${token}` }) };
+  };
+  const deadline = (ws: FakeWS): number => {
+    const first = decodeURIComponent(ws.url.split("?t=")[1] ?? "").slice(2);
+    const renewed = ws.frames().filter((f) => f.type === 0x72).map((f) => f.payload.slice(3));
+    return (issued.get(renewed.at(-1) ?? first) ?? 0) + 360_000;
+  };
+  /** The relay, second by second: its PONG on the open socket, and 4401 past the deadline. */
+  const run = async (ms: number): Promise<void> => {
+    for (let t = 0; t < ms; t += 1000) {
+      await advance(1000);
+      await opened();
+      const ws = last();
+      if (ws.readyState !== 1) continue;
+      if (Date.now() >= deadline(ws)) {
+        closed4401.push(Date.now());
+        ws.drop(4401);
+      } else ws.push(0x74, 0, 0);
+    }
+  };
+  const { token: _, ...o } = opts({ welcomeMs: 1000, fetch, getToken });
+  return { o, asked, closed4401, run, holdNext: () => (hold = true), release: () => held?.() };
+}
+
+test("22/12: a reconnection that reuses a token of 190 s renews it at its 4 min, before the relay's exp + 60 s", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  f1();
+  const r = tokenRelay();
+  const t0 = Date.now();
+  const pd = connect(r.o);
+  await opened();
+  await opened();
+  const d = await pd;
+  assert.equal(d.state, "online");
+  await r.run(190_000);
+  // the channel drops at 3:10 and comes back at once with the same token (younger than 4 min: reused, §12.1)
+  last().drop(1006);
+  await r.run(2_000);
+  assert.equal(r.asked.length, 1, "the token of 0:00 reused");
+  const ws2 = last();
+  assert.equal(ws2.readyState, 1);
+  // the relay closes it at 6:00 (exp 5:00 + 60 s) unless a TOKEN comes first; the open (3:12) + 4 min is 7:12
+  await r.run(250_000);
+  assert.deepEqual(r.closed4401, [], "no 4401: the frame is not reloaded");
+  assert.equal(ws2.readyState, 1, "the same socket");
+  const renewals = ws2.frames().filter((f) => f.type === 0x72);
+  assert.ok(renewals.length >= 1, "renewed on the new socket");
+  assert.equal(r.asked[1], t0 + 240_000, "at the token's 4 min, not 4 min after the open");
+  d.close();
+});
+
+test("22/12: a token asked before the page froze counts from the ask, not from the answer the page saw late", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  f1();
+  const r = tokenRelay();
+  const pd = connect(r.o);
+  await opened();
+  await opened();
+  const d = await pd;
+  await r.run(10_000);
+  // a 4401 (the key that cut the tokens, T7.4): the lib asks for a token; the portal gives it at once, and the page
+  // freezes before it sees the answer, for 150 s (the clock moves, no timer runs)
+  r.holdNext();
+  last().drop(4401);
+  await flush();
+  const asked = r.asked[1] as number;
+  mock.timers.setTime(Date.now() + 150_000);
+  r.release();
+  await r.run(2_000);
+  assert.equal(r.asked.length, 2, "the token of the 4401 reused at the dial");
+  const ws2 = last();
+  assert.equal(ws2.readyState, 1);
+  // its relay closes at asked + 360 s; the answer seen at asked + 150 s + 4 min would be at asked + 390 s
+  await r.run(260_000);
+  assert.deepEqual(r.closed4401, [], "no 4401 after the freeze");
+  assert.equal(ws2.readyState, 1, "the same socket");
+  assert.ok((r.asked[2] as number) <= asked + 240_000 + 1_000, `renewed at the token's 4 min: ${(r.asked[2] as number) - asked}`);
+  d.close();
+});
+
+test("22/12: a failed renewal waits 4 min more; a token older than 4 min at the open is renewed 5 s after it", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  f1();
+  // the 2nd ask (the renewal at 4:00) gets no token: the next comes 4 min later, not at once nor every 5 s
+  const r = tokenRelay([2]);
+  const t0 = Date.now();
+  const pd = connect(r.o);
+  await opened();
+  await opened();
+  const d = await pd;
+  await r.run(250_000);
+  assert.deepEqual(r.asked.map((t) => t - t0), [0, 240_000], "one failed renewal, nothing after it yet");
+  assert.deepEqual(r.closed4401, [], "the token of 0:00 holds until 6:00");
+  // the channel drops at 4:10: the token of 0:00 is not reused, the dial asks for one, and the page freezes before it
+  // sees the answer, for 245 s; the token is older than 4 min at the open: renewed 5 s after it, not at once
+  r.holdNext();
+  last().drop(1006);
+  await opened();
+  assert.equal(r.asked.length, 3, "a fresh token asked at the dial");
+  const asked = r.asked[2] as number;
+  mock.timers.setTime(asked + 245_000);
+  r.release();
+  await r.run(3_000);
+  const ws = last();
+  assert.equal(ws.readyState, 1);
+  assert.ok(ws.url.endsWith("T-t3.x.y"), "the token of the dial");
+  assert.equal(r.asked.length, 3, "not at the open itself");
+  await r.run(5_000);
+  assert.equal(r.asked.length, 4, "renewed 5 s after the open");
+  assert.equal(ws.frames().filter((f) => f.type === 0x72).length, 1);
+  assert.deepEqual(r.closed4401, []);
+  d.close();
+});

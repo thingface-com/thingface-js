@@ -14,12 +14,28 @@
  * `POST /_devui/ticket` and opens the WebSocket with the ticket. The ticket's refusals are the close reasons (403
  * `revoked`, 410 `unlinked`, 451 `blocked`, a 401 twice `logout`, and a 429 `session_limit`: the plan's ceiling of tabs
  * on the device, which the lib does not retry, decision of 15/10, T2.3); the others reconnect with backoff. The token
- * is reused while it is younger than 4 min; an older one is asked again before the ticket.
+ * is reused while it is younger than 4 min; an older one is asked again before the ticket. No token from the host
+ * (proposal of 22/12/2026): its `token: null` (its network, its server, its deadline) or no answer in time is no token
+ * for now, and the lib goes on reconnecting with its backoff, the network back included; `logout` comes when the host
+ * says the session or the access is over (`token: null` with `error: "ended"`), and, as before, with no port, a token
+ * out of shape, or no token from a getToken of the page.
  *
  * A tab hidden for 5 min (scope §7.5, proposal) closes its connection and stops dialing: the state is `reconnecting`
  * (no cloud, and it will come back), with no close reason, and what was pending fails with OFFLINE. As the page is
  * shown again (`visibilitychange`), the lib opens at once, with a ticket of its own (never before an attempt the
  * server's RETRY_AFTER_MS pushed back); a timer the browser held back past the 5 min counts as run.
+ *
+ * The deadlines of what waits for an answer (`request`, `send` with `ack: 'device'`, the host's `devui:storage`,
+ * `devui:db`, `devui:files` and `devui:token`, and the wait for the port; proposal of 21/12/2026) count the time the
+ * page runs: the app's process frozen by the system (Android), a page the browser froze or the device asleep does not
+ * eat them. A deadline's timer that fires more than 2 s late gives 3 s more instead of TIMEOUT (up to 3 times), and the
+ * page shown again or resumed gives each deadline at least 3 s; a page that runs still ends each one.
+ *
+ * The network back (the window's `online`) or the page shown again, while a reconnection waits out its backoff (up to
+ * 120 s), cuts the wait (proposal of 22/12/2026): the count of failures starts over and the next attempt goes in 0–2 s,
+ * the window of the first attempt after any drop, never before the server's RETRY_AFTER_MS nor the GOAWAY's instant. A
+ * hidden page waits to be shown; and at most one cut each 10 s, so a network that comes and goes does not dial in a
+ * burst. `offline` changes nothing: a connection that survived the blip stays, and a dead one is the keepalive's.
  *
  * The page runs in an opaque origin (decision of 16/10, "UIs de placa sem cookies": the relay's CSP `sandbox` without
  * `allow-same-origin`), where cookies, localStorage, sessionStorage, IndexedDB and the Cache Storage throw. What the
@@ -95,8 +111,10 @@ const WELCOME_WAIT_MS = 1_000;
 /** Keepalive defaults, when the WELCOME does not bring PING_INTERVAL_S and PONG_TIMEOUT_S (§12.1). */
 const PING_INTERVAL_S = 30;
 const PONG_TIMEOUT_S = 75;
-/** The token lives 300 s; the lib renews it every ~4 min (scope §7.3, proposal). */
+/** The token lives 300 s; the lib renews it every ~4 min (scope §7.3, proposal), counted from when it was asked. */
 const TOKEN_RENEW_MS = 240_000;
+/** The soonest a renewal comes after the open (or the last renewal), when the token is already older than 4 min. */
+const TOKEN_RENEW_MIN_MS = 5_000;
 /** How long the lib waits for the portal's port and for each token, saying hello again every second (proposal). */
 const PORT_WAIT_MS = 10_000;
 /** A token of the channel (JWS compact, spec §12.1): three base64url parts, up to 1 KiB. */
@@ -111,6 +129,19 @@ const STORAGE_WAIT_MS = 5_000;
 const MAX_KEY = 256;
 /** How long the lib waits for the portal's answer to each `devui:db` (the cloud's own deadline is 5 s, §13k.3). */
 const DB_WAIT_MS = 10_000;
+/** A deadline's timer that fires this late found the page stopped (proposal of 21/12/2026): the app's process frozen by
+ * the system, a page the browser froze, the device asleep. The throttling of a hidden tab (timers aligned to 1 s) stays
+ * under it. */
+const STALL_MS = 2_000;
+/** What a deadline still gets once the page runs again after a stop, or is shown again (proposal of 21/12/2026): an
+ * answer already on its way (in the socket, in the host) comes in it. */
+const GRACE_MS = 3_000;
+/** How many late timers a deadline forgives (proposal of 21/12/2026): one stop is the frozen app; the rest bounds a
+ * hidden tab whose browser keeps every timer a minute late (Chrome's intensive throttling), which would otherwise never
+ * fail. The page shown again or resumed still gives its grace. */
+const MAX_STALLS = 3;
+/** The least time between two cuts of the backoff by `online` or by the page shown again (proposal of 22/12/2026). */
+const CUT_GAP_MS = 10_000;
 
 /** The device's connection as the page sees it. Open, as `Code`, `CloseReason` and `Role` (decision of 16/10): a later
  * v1 may add a state, so a page that switches over it keeps a `default`. */
@@ -373,7 +404,8 @@ export interface ConnectOptions {
   /** F0: the development secret; default: `t` in location.hash. */
   token?: string;
   /** Gives a fresh token of the channel: the lib renews with it every ~4 min, and asks it again after a 4401. A
-   * null, an empty string or a rejection after a 4401 closes with `logout`. With T10.1, the portal's port. */
+   * null, an empty string or a rejection after a 4401 closes with `logout`. With T10.1, the portal's port, whose plain
+   * `token: null` is no token for now: the lib goes on reconnecting. */
   getToken?: () => string | null | Promise<string | null>;
   /** default: ws(s)://<location.host>/_devui/ws */
   url?: string;
@@ -398,19 +430,94 @@ export interface ConnectOptions {
   window?: WindowLike;
   /** @internal The page's document (its visibility), injected in the tests. */
   document?: DocLike;
+  /** @internal Where the browser says the network came back (`online`): the page's window; injected in the tests. */
+  network?: NetLike;
   /** @internal The portal's port once it came (connect() sets it): `s.storage` goes through it. */
   storagePort?: () => Promise<PortLike | null>;
   /** @internal How long `s.storage` waits for the portal (5 s). */
   storageMs?: number;
   /** @internal How long `s.db` waits for the portal (10 s). */
   dbMs?: number;
+  /** @internal When the token in use was asked for (connect() sets it); undefined: none yet. The renewal comes at its
+   * 4 min, not 4 min after the open: a reconnection reuses a token up to 4 min old, and the relay closes at its `exp`
+   * + 60 s. */
+  tokenAt?: () => number | undefined;
+  /** @internal A 4401 without a token goes to the backoff, and connect()'s dial asks again (the refused token
+   * forgotten) and chooses between the backoff and `logout` (proposal of 22/12/2026). Not in the vault mode: no token
+   * goes through the port, and the 4401 of the tunnel, which already asked for one, is `logout`. */
+  redial?: () => boolean;
 }
 
-/** @internal The part of the document the lib uses: whether the page is hidden, and when that changes. */
+/** @internal The part of the document the lib uses: whether the page is hidden, and when that changes; and the Page
+ * Lifecycle's `resume` (a page the browser froze runs again). */
 export interface DocLike {
   hidden: boolean;
-  addEventListener(type: "visibilitychange", fn: () => void): void;
-  removeEventListener(type: "visibilitychange", fn: () => void): void;
+  addEventListener(type: "visibilitychange" | "resume", fn: () => void): void;
+  removeEventListener(type: "visibilitychange" | "resume", fn: () => void): void;
+}
+
+/** The deadlines in course, by document: each one's `back`, which the page shown again or resumed calls. */
+const backs = new Map<DocLike, Set<() => void>>();
+const onBack = new Map<DocLike, { vis: () => void; resume: () => void }>();
+
+/** Calls `fire` once `ms` of the page running passed (proposal of 21/12/2026). The time the page did not run does not
+ * count: a timer that fires more than STALL_MS late (frozen, asleep: the answer may be right behind it, in the socket
+ * or in the host) gives GRACE_MS more, counted from then, instead of firing; and the page shown again
+ * (`visibilitychange`) or resumed (`resume`) gives each deadline at least GRACE_MS. A page that runs ends every deadline
+ * in at most `ms` plus one GRACE_MS per stop, and a page kept hidden after MAX_STALLS late timers. Returns the cancel. */
+function deadline(doc: DocLike | undefined, ms: number, fire: () => void): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let at = 0;
+  let stalls = 0;
+  const arm = (wait: number): void => {
+    clearTimeout(t);
+    at = Date.now() + wait;
+    t = setTimeout(() => {
+      if (Date.now() - at > STALL_MS && stalls++ < MAX_STALLS) arm(GRACE_MS);
+      else {
+        cancel();
+        fire();
+      }
+    }, wait);
+  };
+  const back = (): void => {
+    if (at - Date.now() < GRACE_MS) arm(GRACE_MS);
+  };
+  const cancel = (): void => {
+    clearTimeout(t);
+    const set = doc && backs.get(doc);
+    if (!doc || !set?.delete(back) || set.size > 0) return;
+    // the last deadline of the page: the document goes
+    backs.delete(doc);
+    const h = onBack.get(doc);
+    onBack.delete(doc);
+    if (h) {
+      doc.removeEventListener("visibilitychange", h.vis);
+      doc.removeEventListener("resume", h.resume);
+    }
+  };
+  if (doc) {
+    let set = backs.get(doc);
+    if (!set) {
+      const all = (): void => {
+        for (const b of [...(backs.get(doc) ?? [])]) b();
+      };
+      const h = { vis: () => doc.hidden || all(), resume: all };
+      backs.set(doc, (set = new Set()));
+      onBack.set(doc, h);
+      doc.addEventListener("visibilitychange", h.vis);
+      doc.addEventListener("resume", h.resume);
+    }
+    set.add(back);
+  }
+  arm(ms);
+  return cancel;
+}
+
+/** @internal The window's `online`: the network came back (the browser says it of the device's own link). */
+export interface NetLike {
+  addEventListener(type: "online", fn: () => void): void;
+  removeEventListener(type: "online", fn: () => void): void;
 }
 
 /** @internal The part of the window the lib uses: its parent and the messages that come to it; and, in the app's
@@ -461,7 +568,7 @@ interface Pending {
   resolve: (v: Message) => void;
   reject: (e: DevuiError) => void;
   level: number; // 1: the relay took it; 2: the device's callback got it; 0: a request, waits for the reply
-  timer?: ReturnType<typeof setTimeout>;
+  cancel?: () => void; // its deadline's
 }
 
 type Handler = (...args: never[]) => void;
@@ -550,9 +657,15 @@ export class Device {
   #hiddenAt = 0;
   #hideTimer: ReturnType<typeof setTimeout> | undefined;
   #parked = false;
-  /** When the scheduled reconnection was due: a tab shown before it (a server's RETRY_AFTER_MS) waits for the rest. */
+  /** When the scheduled reconnection is due; and the part of it the server set (its RETRY_AFTER_MS, the GOAWAY's
+   * instant), which neither a tab shown again nor the network back moves. */
   #reopenAt = 0;
+  #floorAt = 0;
+  /** When `online` or the page shown again last cut the backoff. */
+  #cutAt = 0;
   #vis = (): void => this.#visibility();
+  #net: NetLike | undefined;
+  #online = (): void => this.#cut();
   /** An app's page (§13d): on each device of it, the app's own Device, whose connection it uses; null on the app's. */
   #root: Device | null = null;
   /** On the app's own Device: its devices by alias, and by the `device` field of this connection. */
@@ -584,17 +697,21 @@ export class Device {
     this.#token = token;
     this.#opts = { maxFrame: DEFAULT_MAX_FRAME, maxMsg: DEFAULT_MAX_MSG, random: Math.random, welcomeMs: WELCOME_WAIT_MS, ...opts };
     this.#settled = settled;
-    this.storage = root?.storage ?? storageOf(opts.storagePort, opts.storageMs ?? STORAGE_WAIT_MS);
-    this.db = root?.db ?? dbOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS);
-    this.files = root?.files ?? filesOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS);
+    const doc = opts.document ?? (globalThis as { document?: DocLike }).document;
+    this.storage = root?.storage ?? storageOf(opts.storagePort, opts.storageMs ?? STORAGE_WAIT_MS, doc);
+    this.db = root?.db ?? dbOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS, doc);
+    this.files = root?.files ?? filesOf(opts.storagePort, opts.dbMs ?? DB_WAIT_MS, doc);
     if (root) {
       this.#root = root;
       this.#maxFrame = this.#opts.maxFrame;
       this.#maxMsg = this.#opts.maxMsg;
       return;
     }
-    this.#doc = opts.document ?? (globalThis as { document?: DocLike }).document;
+    this.#doc = doc;
     this.#doc?.addEventListener("visibilitychange", this.#vis);
+    const g = globalThis as { addEventListener?: unknown };
+    this.#net = opts.network ?? (typeof g.addEventListener === "function" ? (g as unknown as NetLike) : undefined);
+    this.#net?.addEventListener("online", this.#online);
     this.#open();
     this.#visibility(); // a page opened hidden counts from now
   }
@@ -759,9 +876,10 @@ export class Device {
         .catch(() => null)
         .then((t) => {
           if (this.state === "closed") return;
-          if (!t) this.#stop("logout");
+          // connect()'s dial asks again and chooses: no token for now is the backoff (proposal of 22/12/2026)
+          if (!t && !this.#opts.redial?.()) this.#stop("logout");
           else {
-            this.#token = t;
+            if (t) this.#token = t;
             if (n === this.#dialing) this.#backoff(0); // not parked, nor opened again since
           }
         });
@@ -787,8 +905,28 @@ export class Device {
       this.#attempt = Math.min(this.#attempt + 1, 16);
     }
     this.#settle();
+    this.#floorAt = now + (goaway ? wait : retryAfter);
+    this.#reopen(now, wait);
+  }
+
+  #reopen(now: number, wait: number): void {
     this.#reopenAt = now + wait;
     this.#at("reopen", wait, () => this.#open());
+  }
+
+  /** The network back or the page shown again (proposal of 22/12/2026), while reconnecting: the count of failures
+   * starts over, and a reconnection waiting out its backoff tries in 0–2 s, as the first attempt after a drop, never
+   * before the server's floor. A connection up, a hidden page (a parked one too) or a cut less than 10 s ago keep what
+   * they had. */
+  #cut(): void {
+    const now = Date.now();
+    if (this.state !== "reconnecting" || this.#doc?.hidden || now - this.#cutAt < CUT_GAP_MS) return;
+    this.#cutAt = now;
+    this.#attempt = 0; // the network changed: the failures before it say nothing now
+    const wait = Math.max(this.#floorAt - now, Math.floor(this.#opts.random() * FIRST_RETRY_MS), 0);
+    if (!this.#timers.has("reopen") || now + wait >= this.#reopenAt) return;
+    this.#attempt = 1; // this is the first attempt: the next failure backs off from 4 s
+    this.#reopen(now, wait);
   }
 
   /** No cloud, for now: what was pending fails with OFFLINE (a drop, or a tab hidden for 5 min). */
@@ -812,9 +950,9 @@ export class Device {
     if (this.#parked) {
       this.#parked = false;
       // at once, the user is back; but never before an attempt the server pushed back
-      if (this.#reopenAt > now) this.#at("reopen", this.#reopenAt - now, () => this.#open());
+      if (this.#floorAt > now) this.#reopen(now, this.#floorAt - now);
       else this.#open();
-    }
+    } else this.#cut();
   }
 
   /** Closes the connection of a tab hidden for 5 min and stops dialing until it is shown: no cloud, not for good. */
@@ -833,6 +971,7 @@ export class Device {
     this.#clear();
     clearTimeout(this.#hideTimer); // the 5 min's timer dies with it
     this.#doc?.removeEventListener("visibilitychange", this.#vis);
+    this.#net?.removeEventListener("online", this.#online);
     const ws = this.#ws;
     this.#ws = null;
     this.closeReason = reason;
@@ -853,7 +992,7 @@ export class Device {
 
   #settleId(id: number, p: Pending, err: DevuiError | null, value?: Message): void {
     this.#pending.delete(id);
-    if (p.timer !== undefined) clearTimeout(p.timer);
+    p.cancel?.();
     if (err) p.reject(err);
     else p.resolve(value);
   }
@@ -889,7 +1028,7 @@ export class Device {
     return new Promise<Message>((resolve, reject) => {
       const p: Pending = { resolve, reject, level };
       if (timeout !== undefined) {
-        p.timer = setTimeout(() => this.#settleId(id, p, new DevuiError("TIMEOUT")), timeout);
+        p.cancel = deadline(root.#doc, timeout, () => this.#settleId(id, p, new DevuiError("TIMEOUT")));
       }
       this.#pending.set(id, p);
       // pieces by the device's MAX_RX_FRAME, all with the message's id (§7.3, §12); an empty message is one frame
@@ -1085,11 +1224,14 @@ export class Device {
     this.#at("beat", Math.min(this.#lastTx + this.#pingMs, this.#lastRx + this.#pongMs) - now, () => this.#beat());
   }
 
-  /** TOKEN with a fresh token every ~4 min; a failed renewal leaves it to the relay's 4401 at `exp` + 60 s. */
-  #renew(): void {
+  /** TOKEN with a fresh token when the one in use turns 4 min (a reused one sooner than 4 min after the open, never
+   * before TOKEN_RENEW_MIN_MS); a failed renewal waits 4 min more, and leaves it to the relay's 4401 at `exp` + 60 s. */
+  #renew(failed = false): void {
     const get = this.#opts.getToken;
     if (!get) return;
-    this.#at("token", TOKEN_RENEW_MS, () => {
+    const at = failed ? undefined : this.#opts.tokenAt?.();
+    const ms = at === undefined ? TOKEN_RENEW_MS : Math.min(TOKEN_RENEW_MS, Math.max(TOKEN_RENEW_MIN_MS, at + TOKEN_RENEW_MS - Date.now()));
+    this.#at("token", ms, () => {
       const ws = this.#ws;
       Promise.resolve()
         .then(get)
@@ -1100,7 +1242,7 @@ export class Device {
             this.#token = t;
             this.#tx(ws, T.TOKEN, 0, this.#nextId++, encodeTlv(TLV_TOKEN_VALUE, new TextEncoder().encode(t)));
           }
-          this.#renew(); // the next one
+          this.#renew(!t); // the next one
         });
     });
   }
@@ -1183,16 +1325,16 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 /** The portal's port (§7.3, steps 1 and 2): `devui:hello` to `window.parent`, only to the listed portals, every second;
  * the port is taken only from one of them and only from `window.parent`. Null when there is no parent or no port came. */
-function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLike | null> {
+function portalPort(win: WindowLike, origins: readonly string[], doc: DocLike | undefined): Promise<PortLike | null> {
   const parent = win.parent as { postMessage?: (m: unknown, origin: string) => void } | null;
   // the main document of the app's WebView has no parent: the host is the app, through the bridge
   const bridge = !parent || parent === win ? win.ReactNativeWebView : undefined;
-  if (bridge) return appPort(win, bridge);
+  if (bridge) return appPort(win, bridge, doc);
   if (!parent || parent === win || typeof parent.postMessage !== "function" || origins.length === 0) return Promise.resolve(null);
   return new Promise((resolve) => {
     const done = (port: PortLike | null): void => {
       clearInterval(hello);
-      clearTimeout(timer);
+      cancel();
       win.removeEventListener("message", on);
       resolve(port);
     };
@@ -1212,7 +1354,7 @@ function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLi
     win.addEventListener("message", on);
     say();
     const hello = setInterval(say, 1000);
-    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+    const cancel = deadline(doc, PORT_WAIT_MS, () => done(null));
   });
 }
 
@@ -1220,7 +1362,7 @@ function portalPort(win: WindowLike, origins: readonly string[]): Promise<PortLi
  * with no parent window nor MessageChannel. `devui:hello` goes as JSON text through the bridge, every second, until the
  * host answers `devui:port` (exactly that) by calling `window.devuiHost(text)`; from then on the bridge is the port, with
  * the same messages as JSON texts. JSON has no bytes: the `data` of a `devui:frame` (the vault mode) crosses as `b64`. */
-function appPort(win: WindowLike, bridge: { postMessage(text: string): void }): Promise<PortLike | null> {
+function appPort(win: WindowLike, bridge: { postMessage(text: string): void }, doc: DocLike | undefined): Promise<PortLike | null> {
   const fns = new Set<(ev: { data: unknown }) => void>();
   const post = (m: unknown): void => {
     const d = isObj(m) ? m.data : undefined;
@@ -1253,7 +1395,7 @@ function appPort(win: WindowLike, bridge: { postMessage(text: string): void }): 
     const say = (): void => post({ type: "devui:hello", v: 1 });
     const done = (p: PortLike | null): void => {
       clearInterval(hello);
-      clearTimeout(timer);
+      cancel();
       // only its own: a later connect() of the page may have put its function there
       if (!p && win.devuiHost === host) delete win.devuiHost;
       resolve(p);
@@ -1283,7 +1425,7 @@ function appPort(win: WindowLike, bridge: { postMessage(text: string): void }): 
     win.devuiHost = host;
     // the timers before the first hello: a host that answers inside the bridge's call finds them to clear
     const hello = setInterval(say, 1000);
-    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+    const cancel = deadline(doc, PORT_WAIT_MS, () => done(null));
     say();
   });
 }
@@ -1297,15 +1439,16 @@ export const nextPortId = (n: number): number => (n >= 2 ** 31 - 1 ? 0 : n + 1);
 const portIds = new WeakMap<PortLike, number>();
 
 /** One request through the portal's port (`devui:storage`, `devui:db`): `v: 1` and an id (counting up per port); the answer is the message of
- * the same type with the same id. No port: `UNAVAILABLE`; no answer in `waitMs`: `TIMEOUT`. */
-async function viaPort(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, msg: Record<string, unknown>, fail: (code: Code) => DevuiError): Promise<Record<string, unknown>> {
+ * the same type with the same id. No port: `UNAVAILABLE`; no answer in `waitMs` of the page running (deadline()):
+ * `TIMEOUT`. */
+async function viaPort(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined, msg: Record<string, unknown>, fail: (code: Code) => DevuiError): Promise<Record<string, unknown>> {
   const port = portOf ? await portOf() : null;
   if (!port) throw fail("UNAVAILABLE");
   const id = portIds.get(port) ?? 0;
   portIds.set(port, nextPortId(id));
   return new Promise((resolve, reject) => {
     const done = (f: () => void): void => {
-      clearTimeout(timer);
+      cancel();
       port.removeEventListener("message", on);
       f();
     };
@@ -1313,7 +1456,7 @@ async function viaPort(portOf: (() => Promise<PortLike | null>) | undefined, wai
       const m = ev.data;
       if (isObj(m) && m.type === msg.type && m.id === id) done(() => resolve(m));
     };
-    const timer = setTimeout(() => done(() => reject(fail("TIMEOUT"))), waitMs);
+    const cancel = deadline(doc, waitMs, () => done(() => reject(fail("TIMEOUT"))));
     port.addEventListener("message", on);
     port.start?.();
     port.postMessage({ ...msg, v: 1, id });
@@ -1342,11 +1485,11 @@ function bodyOf(m: Record<string, unknown>): any {
  * `download` and `delete` with the `file`); the answer as a `devui:db`'s. The device is the frame's own, never the
  * page's to say. The download is the portal's to start (07/12/2026): the frame may not navigate to the storage (the
  * portal's `frame-src`), so a link of the page's own never worked there. */
-function filesOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceFiles {
+function filesOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined): DeviceFiles {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const go = async (op: string, file?: string): Promise<any> => {
     if (file !== undefined && !/^[0-9a-f]{24}$/.test(file)) throw new DbError("INVALID", "invalido", 0, "", "file");
-    return bodyOf(await viaPort(portOf, waitMs, file === undefined ? { type: "devui:files", op } : { type: "devui:files", op, file }, unavailable));
+    return bodyOf(await viaPort(portOf, waitMs, doc, file === undefined ? { type: "devui:files", op } : { type: "devui:files", op, file }, unavailable));
   };
   return {
     list: () => go("list"),
@@ -1359,7 +1502,7 @@ function filesOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: n
 /** `s.db` through the portal's port (P82, §5 of the T15.1 survey): `devui:db` with `v: 1`, an id, the scope (`device`
  * or `account`: the portal's route) and the request of §13k.4 without `scope`; the answer with the same id carries the
  * HTTP status, the body and, on a 429 or a 503, `retry_after_ms`. A `Date` goes as `{"$date"}`. */
-function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceDb {
+function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined): DeviceDb {
   const dates = function (this: Record<string, unknown>, k: string, v: unknown): unknown {
     return this[k] instanceof Date ? { $date: v } : v;
   };
@@ -1373,7 +1516,7 @@ function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: numb
       } catch {
         throw new DbError("INVALID", "invalido", 0, "not JSON");
       }
-      return bodyOf(await viaPort(portOf, waitMs, { type: "devui:db", scope, query }, unavailable));
+      return bodyOf(await viaPort(portOf, waitMs, doc, { type: "devui:db", scope, query }, unavailable));
     };
     return {
       insert: (record, o = {}) => go("insert", { record, op_id: o.opId }),
@@ -1390,9 +1533,9 @@ function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: numb
 
 /** `s.storage` through the portal's port (decision of 16/10, spec §12.1): `devui:storage` with `v: 1`, an id and the
  * operation; the answer with the same id. No port (the F0's secret, no portal's frame): `UNAVAILABLE`. */
-function storageOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number): DeviceStorage {
+function storageOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined): DeviceStorage {
   const ask = async (op: string, extra: Record<string, string>): Promise<Record<string, unknown>> => {
-    const m = await viaPort(portOf, waitMs, { type: "devui:storage", op, ...extra }, (c) => new DevuiError(c));
+    const m = await viaPort(portOf, waitMs, doc, { type: "devui:storage", op, ...extra }, (c) => new DevuiError(c));
     if (m.ok !== true) throw new DevuiError(STORAGE_CODES[String(m.error)] ?? "UNAVAILABLE");
     return m;
   };
@@ -1432,13 +1575,15 @@ function storageOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs:
 }
 
 /** A token through the port (§7.3, step 3): `devui:token` with an id, the answer with the same id; null when the portal
- * says none, sends something else, or does not answer in time. The locale, the theme and the time zone come with it. */
-function askToken(port: PortLike, user: (m: Record<string, unknown>) => void): Promise<string | null> {
+ * says none, sends something else, or does not answer in time. The locale, the theme and the time zone come with it.
+ * `later` hears that the null is for now (proposal of 22/12/2026): a plain `token: null`, or no answer in time. */
+function askToken(port: PortLike, user: (m: Record<string, unknown>) => void, later: () => void, doc: DocLike | undefined): Promise<string | null> {
   const id = Math.floor(Math.random() * 2 ** 31);
   return new Promise((resolve) => {
-    const done = (t: string | null): void => {
-      clearTimeout(timer);
+    const done = (t: string | null, now = false): void => {
+      cancel();
       port.removeEventListener("message", on);
+      if (now) later();
       resolve(t);
     };
     const on = (ev: { data: unknown }): void => {
@@ -1453,9 +1598,11 @@ function askToken(port: PortLike, user: (m: Record<string, unknown>) => void): P
       if (m.type !== "devui:token" || m.id !== id) return;
       const t = typeof m.token === "string" && m.token.length <= 1024 && TOKEN_RE.test(m.token) ? m.token : null;
       if (t) user(m);
-      done(t);
+      // `null` is the host without a token for now (its network, its server); with `error: "ended"`, the session or
+      // the access is over; a token out of shape is none, for good
+      done(t, m.token === null && m.error !== "ended");
     };
-    const timer = setTimeout(() => done(null), PORT_WAIT_MS);
+    const cancel = deadline(doc, PORT_WAIT_MS, () => done(null, true));
     port.addEventListener("message", on);
     port.start?.();
     port.postMessage({ type: "devui:token", id });
@@ -1522,7 +1669,8 @@ export function mediateLinks(w: LinkWindow | undefined, portOf: () => Promise<Po
 /** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online
  * on a relay of the F0, reconnecting, or closed). */
 export function connect(opts: ConnectOptions = {}): Promise<Device> {
-  const g = globalThis as { location?: Location; fetch?: ConnectOptions["fetch"]; window?: WindowLike };
+  const g = globalThis as { location?: Location; fetch?: ConnectOptions["fetch"]; window?: WindowLike; document?: DocLike };
+  const doc = opts.document ?? g.document;
   const loc = g.location;
   const device = opts.device ?? loc?.hostname.split(".")[0] ?? "";
   const secret = opts.token ?? fragment(loc?.hash ?? "", "t");
@@ -1559,14 +1707,14 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
   const user = (m: Record<string, unknown>, keep = true): void => {
     if (d && d.state !== "closed") takeUser(d, m, keep);
   };
-  const fromPortal = async (): Promise<string | null> => {
+  const fromPortal = async (later: () => void): Promise<string | null> => {
     if (!http || !win) return null;
     port ??= env()
       .then((e) => {
         const o = isObj(e) && e.mode === "cloud" && Array.isArray(e.portalOrigins) ? e.portalOrigins : [];
         // https only, and the loopback's http of the simulator (devui-sim, F3 T14.6), which has no certificate: the env
         // comes from the label's own origin, and the cloud's lists only https portals
-        return portalPort(win, o.filter((x): x is string => typeof x === "string" && PORTAL_ORIGIN.test(x)));
+        return portalPort(win, o.filter((x): x is string => typeof x === "string" && PORTAL_ORIGIN.test(x)), doc);
       })
       .catch(() => null)
       .then((p) => {
@@ -1578,25 +1726,33 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
       });
     const p = await port;
     const seq = userSeq;
-    return p ? askToken(p, (m) => seq === userSeq && user(m)) : null;
+    return p ? askToken(p, (m) => seq === userSeq && user(m), later, doc) : null;
   };
-  const getToken = opts.getToken ?? fromPortal;
-  /** The last token and when it came, together: one older than 4 min is not reused (§12.1). */
+  /** The last token and when it was asked for, together: one older than 4 min is not reused (§12.1). The ask, not the
+   * answer: a page frozen between the two sees the answer late, and the token is as old as the ask at most. */
   let had: string | null = null;
   let tokenAt = 0;
-  const fresh = async (): Promise<string | null> => {
-    if (heldPort?.vault) return null;
-    try {
-      const t = (await getToken()) || null;
-      if (t) {
-        had = t;
-        tokenAt = Date.now();
+  /** A fresh token, and whether its absence ends the session (`logout`): no port, the vault, a token out of shape,
+   * the host's `error: "ended"`, a getToken of the page. Not the host's plain `token: null`, nor no answer in time:
+   * those are for now, and the lib reconnects with its backoff (proposal of 22/12/2026). */
+  const ask = async (): Promise<[string | null, boolean]> => {
+    let later = false;
+    let t: string | null = null;
+    if (!heldPort?.vault) {
+      const asked = Date.now();
+      try {
+        t = (await (opts.getToken ? opts.getToken() : fromPortal(() => (later = true)))) || null;
+        if (t) {
+          had = t;
+          tokenAt = asked;
+        }
+      } catch {
+        // the page's getToken failed: no token
       }
-      return t;
-    } catch {
-      return null;
     }
+    return [t, !later];
   };
+  const fresh = async (): Promise<string | null> => (await ask())[0];
   /** `devui:closed` with the close code to the frame, through the port (§12.1), when the port came. */
   const tell = (code: number): void => {
     try {
@@ -1625,10 +1781,11 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
         return e === 401 ? { stop: "logout" } : { wait: 0 };
       }
     }
-    let token = had && Date.now() - tokenAt < TOKEN_RENEW_MS ? had : await fresh();
+    let [token, ended] = had && Date.now() - tokenAt < TOKEN_RENEW_MS ? [had, true] : await ask();
     if (heldPort?.vault) return { url: portSocket(heldPort) };
     for (let tries = 0; ; tries++) {
-      if (!token || !http) return { stop: "logout" };
+      // no token for now (the host's network, its deadline): the backoff; the session over: `logout`
+      if (!token || !http) return ended ? { stop: "logout" } : { wait: 0 };
       let r: Awaited<ReturnType<NonNullable<ConnectOptions["fetch"]>>>;
       try {
         r = await http("/_devui/ticket", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }), cache: "no-store", credentials: "omit" });
@@ -1642,7 +1799,8 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
       }
       // the refusals of §12.1, as the close reasons; a 401 asks one fresh token first
       if (r.status === 401 && tries === 0) {
-        token = await fresh();
+        had = null; // refused: never reused, also when the host has no token now
+        [token, ended] = await ask();
         continue;
       }
       const stop = ({ 401: "logout", 403: "revoked", 410: "unlinked", 451: "blocked" } as Record<number, CloseReason>)[r.status];
@@ -1668,11 +1826,14 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
   // a 4401 (the token expired or was invalidated): the frame hears it and reloads once (DP38 (8)); the lib still asks
   // for a fresh token, so a portal that does not reload still gets its channel back
   const onClose = (code: number): void => {
-    if (code === 4401) tell(4401);
+    if (code === 4401) {
+      tell(4401); // the frame reloads once
+      had = null; // the dial asks a fresh one, and never reuses the refused (proposal of 22/12/2026)
+    }
   };
   // `s.storage` waits for the port the first dial asked for; none (no portal's frame), UNAVAILABLE
   const storagePort = (): Promise<PortLike | null> => port ?? Promise.resolve(heldPort);
-  const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort };
+  const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort, tokenAt: () => (had ? tokenAt : undefined), redial: () => !heldPort?.vault };
   if (!opts.window) mediateLinks(g.window as unknown as LinkWindow | undefined, storagePort, () => local);
   return new Promise((resolve) => {
     d = new Device(dial, "", o, () => resolve(d as Device));

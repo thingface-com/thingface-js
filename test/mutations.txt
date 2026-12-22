@@ -40,11 +40,11 @@ src/v1.ts :: if (typeof globalThis.reportError === "function") globalThis.report
 src/rx.ts :: if (buf.length > this.maxFrame) return bad(4413); ==> if (buf.length > this.maxFrame + 1) return bad(4413);
 src/rx.ts :: if (!Object.values(T).includes(h.type as never)) return { kind: "ignore" }; ==> if (h.type === 0xff) return { kind: "ignore" };
 src/rx.ts :: if (h.type === T.TOKEN || h.type === T.PING) return bad(4400); ==> if (h.type === T.PING) return bad(4400);
-src/rx.ts :: if (h.session !== 0) return bad(4400); ==> if (h.session > 1) return bad(4400);
+src/rx.ts :: if (h.session !== 0 ? !this.devices?.has(h.session) : this.devices && h.type === T.DATA) return bad(4400); ==> if (h.session !== 0 ? false : this.devices && h.type === T.DATA) return bad(4400);
 src/rx.ts :: const reference = reply || h.type === T.ACK || ==> const reference = reply ||
 src/rx.ts :: || h.type === T.PONG; // PONG: id 0 ==> ;
 src/rx.ts :: const reference = reply || ==> const reference = 
-src/rx.ts :: this.#slots.get(0)?.id === h.id ==> this.#slots.get(0)?.id === -1
+src/rx.ts :: this.#slots.get(key)?.id === h.id ==> this.#slots.get(key)?.id === -1
 src/rx.ts :: if (h.id <= this.#lastId) return bad(4400); ==> if (h.id < this.#lastId) return bad(4400);
 src/rx.ts :: if (h.flags & DEFINED & ~FROM_RELAY) return bad(4400); ==> if (h.flags & DEFINED & ~FROM_RELAY & ~F.E2E) return bad(4400);
 src/rx.ts :: const FROM_RELAY = F.MORE | F.TEXT | F.STATE | F.REPLY; ==> const FROM_RELAY = F.MORE | F.TEXT | F.REPLY;
@@ -52,7 +52,7 @@ src/rx.ts :: if (!all) return bad(4400); ==> if (!all) return { kind: "ignore" }
 src/rx.ts :: size > 0 ? t.value.length !== size ==> size > 0 ? t.value.length > size
 src/rx.ts :: : t.value.length > -size) ==> : t.value.length > 1 - size)
 src/rx.ts :: || seen.has(t.type)) return bad(4400); ==> ) return bad(4400);
-src/rx.ts :: if (list.slice(0, n).some((t) => !seen.has(t))) return bad(4400); ==> if (list.slice(0, n - 1).some((t) => !seen.has(t))) return bad(4400);
+src/rx.ts :: const need = app ? [0x60, 0x61] : list.slice(0, n); ==> const need = app ? [0x60, 0x61] : list.slice(0, n - 1);
 src/rx.ts :: [T.WELCOME]: [4, ==> [T.WELCOME]: [3,
 src/rx.ts :: return TLVS[type]?.[1].includes(tlv) ?? false; ==> return TLVS[type] !== undefined && SIZE[tlv] !== undefined;
 src/rx.ts :: const flags = h.flags & DEFINED & ~F.MORE; ==> const flags = h.flags & ~F.MORE;
@@ -63,7 +63,7 @@ src/rx.ts :: if ((s?.size ?? 0) + payload.length > this.maxMsg) ==> if ((s?.size
 # as a whole reply (found on 14/10; browser/limit/reply-over and the other reply vectors).
 src/rx.ts :: this.#slots.set(key, { id: h.id, flags, parts: [], size: 0, dead: true }); ==> this.#slots.delete(key);
 src/rx.ts :: if (s?.dead) return refuse(4400); ==> if (!1) return refuse(4400);
-src/rx.ts :: return this.#data(h, fr.payload, reply ? 1 : 0); ==> return this.#data(h, fr.payload, 0);
+src/rx.ts :: return this.#data(h, fr.payload, key); ==> return this.#data(h, fr.payload, h.session * 2);
 # The browser leg of the F1 (test/f1.test.ts). The reassembly by (device, REPLY) (P12) is rx.ts's, with its own
 # mutations; v1.test.ts keeps the crossed request and reply as the lib's control (T10.3).
 src/v1.ts :: this.#rcv = new WebReceiver(); // ids and pieces are per connection ==> // the receiver stays
@@ -71,7 +71,7 @@ src/v1.ts :: if (h.type === T.DATA && h.flags & F.REPLY && p?.level === 0) this.
 src/v1.ts :: this.#at("welcome", this.#opts.welcomeMs, () => this.#f0()); ==> this.#f0();
 src/v1.ts :: if (this.#hello === 0) this.#f0(); ==> // only the timer
 src/v1.ts :: canSend: t.get(TLV_CAN_SEND)?.[0] === 1 }; ==> canSend: true };
-src/v1.ts :: role: ROLES[role] ?? "reader" ==> role: ROLES[1] ?? "reader"
+src/v1.ts :: role: ROLES[num(t.get(TLV_ROLE)) as number] ?? "reader" ==> role: ROLES[1] ?? "reader"
 src/v1.ts :: if (!this.user.canSend) return Promise.reject(new DevuiError("FORBIDDEN")); ==> // the relay decides
 src/v1.ts :: this.#maxFrame = num(t.get(TLV_MAX_RX_FRAME)) ?? this.#opts.maxFrame; ==> this.#maxFrame = this.#opts.maxFrame;
 src/v1.ts :: this.#maxMsg = num(t.get(TLV_MAX_RX_MSG)) ?? this.#opts.maxMsg; ==> this.#maxMsg = this.#opts.maxMsg;
@@ -88,7 +88,7 @@ src/v1.ts :: if (now - this.#lastRx >= this.#pongMs) { ==> if (!1) {
 src/v1.ts :: this.#lastRx = Date.now(); ==> // the relay's frames do not count
 src/v1.ts :: this.#pingMs = (num(t.get(TLV_PING_INTERVAL_S)) ?? PING_INTERVAL_S) * 1000; ==> this.#pingMs = PING_INTERVAL_S * 1000;
 src/v1.ts :: this.#tx(ws, T.TOKEN, 0, this.#nextId++, ==> this.#tx(ws, T.TOKEN, 0, 0,
-src/v1.ts :: this.#renew(); // the next one ==> // no next one
+src/v1.ts :: this.#renew(!t); // the next one ==> // no next one
 src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#stop("logout");
 src/v1.ts :: const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : undefined); ==> const reason = FINAL[code];
 src/v1.ts :: 4409: "replaced", ==> 
@@ -106,7 +106,7 @@ src/v1.ts :: m.type !== "devui:token" || m.id !== id) return; ==> m.type !== "de
 src/v1.ts :: TOKEN_RE.test(m.token) ? m.token : null; ==> true ? m.token : null;
 src/v1.ts :: if (r.status === 401 && tries === 0) { ==> if (false) {
 src/v1.ts :: 403: "revoked", 410: "unlinked" ==> 403: "revoked", 410: "revoked"
-src/v1.ts :: /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(x) ==> true
+src/v1.ts :: PORTAL_ORIGIN.test(x) ==> true
 src/v1.ts :: return { wait: Number(r.headers.get("retry-after")) * 1000 || 0 }; ==> return { wait: 0 };
 src/v1.ts :: win.removeEventListener("message", on); ==> {}
 src/v1.ts :: if (ws !== this.#ws) return; // a socket the lib already left (close(), a newer attempt) ==> // the guard off
@@ -118,18 +118,18 @@ src/v1.ts :: this.#early = null; ==> {}
 
 # Decision of 15/10 (test/connect.test.ts): devui:closed through the portal's port.
 src/v1.ts :: heldPort?.postMessage({ type: "devui:closed", code }); ==> void code;
-src/v1.ts :: { revoked: 4403, unlinked: 4410, blocked: 4451 }; ==> { revoked: 4403, unlinked: 4410, replaced: 4409, closed: 1000 };
+src/v1.ts :: { revoked: 4403, replaced: 4409, unlinked: 4410, blocked: 4451 }; ==> { revoked: 4403, replaced: 4409, unlinked: 4410, closed: 1000 };
 # Decision of 16/10 (test/connect.test.ts): s.storage through the portal's port (devui:storage).
-src/v1.ts :: port.postMessage({ type: "devui:storage", v: 1, id, op, ...extra }); ==> port.postMessage({ type: "devui:storage", id, op, ...extra });
-src/v1.ts :: m.type !== "devui:storage" || m.id !== id) return; ==> m.type !== "devui:storage") return;
-src/v1.ts :: if (m.ok === true) done(() => resolve(m)); ==> if (true) done(() => resolve(m));
+src/v1.ts :: port.postMessage({ ...msg, v: 1, id }); ==> port.postMessage({ ...msg, id });
+src/v1.ts :: if (isObj(m) && m.type === msg.type && m.id === id) done(() => resolve(m)); ==> if (isObj(m) && m.type === msg.type) done(() => resolve(m));
+src/v1.ts :: if (m.ok !== true) throw new DevuiError(STORAGE_CODES[String(m.error)] ?? "UNAVAILABLE"); ==> if (false) throw new DevuiError(STORAGE_CODES[String(m.error)] ?? "UNAVAILABLE");
 src/v1.ts :: BUSY: "RATE_LIMITED" }; ==> BUSY: "TIMEOUT" };
 src/v1.ts :: key.length > MAX_KEY) throw new DevuiError("INVALID"); ==> key.length > MAX_KEY + 1) throw new DevuiError("INVALID");
 src/v1.ts :: if (typeof text !== "string") throw new DevuiError("INVALID"); // undefined, a function ==> // no check
 src/v1.ts :: if (typeof m.value !== "string") return undefined; ==> if (m.value === undefined) return undefined;
-src/v1.ts :: const timer = setTimeout(() => done(() => reject(new DevuiError("TIMEOUT"))), waitMs); ==> const timer = setTimeout(() => {}, waitMs);
-src/v1.ts :: if (!port) throw new DevuiError("UNAVAILABLE"); ==> if (!port) return {};
-src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose };
+src/v1.ts :: const cancel = deadline(doc, waitMs, () => done(() => reject(fail("TIMEOUT")))); ==> const cancel = deadline(doc, waitMs, () => {});
+src/v1.ts :: if (!port) throw fail("UNAVAILABLE"); ==> if (!port) throw fail("TIMEOUT");
+src/v1.ts :: getToken: fresh, onStop, onClose, storagePort, tokenAt ==> getToken: fresh, onStop, onClose, tokenAt
 
 # T10.2 (test/f1.test.ts): a tab hidden for 5 min closes and stops dialing; shown, it opens at once.
 src/v1.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 240_000;
@@ -146,7 +146,7 @@ src/v1.ts :: this.#hiddenAt = 0; ==> // kept
 src/v1.ts :: this.#parked = false; ==> // still parked
 src/v1.ts :: else this.#open(); ==> else this.#backoff(0);
 src/v1.ts :: else this.#open(); ==> else void 0;
-src/v1.ts :: if (this.#reopenAt > now) ==> if (!1)
+src/v1.ts :: if (this.#floorAt > now) ==> if (!1)
 src/v1.ts :: this.#reopenAt = now + wait; ==> // not kept
 src/v1.ts :: this.#parked = true; ==> // not parked
 src/v1.ts :: this.#dialing++; // a dial in flight is dropped ==> // kept
@@ -154,16 +154,61 @@ src/v1.ts :: this.#clear(); // the pending reconnection and the connection's tim
 src/v1.ts :: ws?.close(1000); ==> void ws;
 src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#backoff(0);
 src/v1.ts :: this.#doc?.removeEventListener("visibilitychange", this.#vis); ==> void 0;
+# The network back or the page shown again cuts the backoff (test/online.test.ts; proposal of 22/12/2026).
+src/v1.ts :: const CUT_GAP_MS = 10_000; ==> const CUT_GAP_MS = 5_000;
+src/v1.ts :: this.#net?.addEventListener("online", this.#online); ==> void 0;
+src/v1.ts :: this.#net?.removeEventListener("online", this.#online); ==> void 0;
+src/v1.ts :: this.#floorAt = now + (goaway ? wait : retryAfter); ==> this.#floorAt = now + retryAfter;
+src/v1.ts :: this.#floorAt = now + (goaway ? wait : retryAfter); ==> this.#floorAt = now;
+src/v1.ts :: if (this.state !== "reconnecting" || ==> if (
+src/v1.ts :: || this.#doc?.hidden || ==> ||
+src/v1.ts :: || now - this.#cutAt < CUT_GAP_MS) return; ==> ) return;
+src/v1.ts :: this.#cutAt = now; ==> // never kept
+src/v1.ts :: this.#attempt = 0; // the network changed ==> // the network changed
+src/v1.ts :: this.#attempt = 1; // this is the first attempt ==> // this is the first attempt
+src/v1.ts :: Math.max(this.#floorAt - now, Math.floor ==> Math.max(0, Math.floor
+src/v1.ts :: Math.floor(this.#opts.random() * FIRST_RETRY_MS), 0); ==> 0, 0);
+src/v1.ts :: || now + wait >= this.#reopenAt) return; ==> ) return;
+# Not listed, equivalent: `!this.#timers.has("reopen") ||` out of #cut. Without a pending reconnection, #reopenAt is
+# past (the timer ran: online, or a dial on its way), or the page is parked, which only a hidden page is, and #cut
+# returned before; the check stays so a cut can never dial by itself.
+src/v1.ts :: } else this.#cut(); ==> }
+# The deadlines of the page and the time it did not run, deadline() (test/prazo.test.ts; proposal of 21/12/2026).
+src/v1.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 2_001;
+src/v1.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 1_999;
+src/v1.ts :: Date.now() - at > STALL_MS ==> Date.now() - at >= STALL_MS
+src/v1.ts :: const GRACE_MS = 3_000; ==> const GRACE_MS = 0;
+src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 0;
+src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 2;
+src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 4;
+src/v1.ts :: stalls++ < MAX_STALLS ==> true
+src/v1.ts :: doc.addEventListener("resume", h.resume); ==> void 0;
+src/v1.ts :: resume: all }; ==> resume: () => {} };
+src/v1.ts :: vis: () => doc.hidden || all() ==> vis: all
+src/v1.ts :: vis: () => doc.hidden || all() ==> vis: () => {}
+src/v1.ts :: if (at - Date.now() < GRACE_MS) arm(GRACE_MS); ==> arm(GRACE_MS);
+src/v1.ts :: doc.removeEventListener("resume", h.resume); ==> void 0;
+# Not listed, equivalent: "at - Date.now() < GRACE_MS" => "<=". With exactly GRACE_MS left, arm(GRACE_MS) sets the
+# same instant again, and arm() does not touch the count of late timers.
 # The token is reused only while younger than 4 min (spec §12.1); a renewed one counts from its renewal.
-src/v1.ts :: had && Date.now() - tokenAt < TOKEN_RENEW_MS ? had : await fresh() ==> had || (await fresh())
+src/v1.ts :: had && Date.now() - tokenAt < TOKEN_RENEW_MS ? [had, true] : await ask() ==> had ? [had, true] : await ask()
 src/v1.ts :: had = t; ==> void t;
-src/v1.ts :: tokenAt = Date.now(); ==> void 0;
-src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken, onStop, onClose, storagePort };
+src/v1.ts :: tokenAt = asked; ==> void 0;
+src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort, ==> const o: ConnectOptions = { ...opts, getToken: () => (opts.getToken ? opts.getToken() : fromPortal(() => {})), onStop, onClose, storagePort,
+# 22/12 (test/f1.test.ts): the renewal comes at the token's 4 min, counted from the ask, not 4 min after the open; a
+# failed one waits 4 min more; a token already older than 4 min is renewed TOKEN_RENEW_MIN_MS after the open.
+# Not listed, equivalent: "(had ? tokenAt : undefined)" => "tokenAt". Without a token (the vault mode, the board's
+# page), the first renewal comes 5 s after the open instead of 4 min, and its getter answers null without asking anyone.
+src/v1.ts :: const ms = at === undefined ? TOKEN_RENEW_MS : ==> const ms = TOKEN_RENEW_MS; void (
+src/v1.ts :: tokenAt = asked; ==> tokenAt = Date.now();
+src/v1.ts :: const at = failed ? undefined : this.#opts.tokenAt?.(); ==> const at = this.#opts.tokenAt?.();
+src/v1.ts :: Math.max(TOKEN_RENEW_MIN_MS, ==> Math.max(0,
+src/v1.ts :: tokenAt: () => (had ? tokenAt : undefined), redial ==> redial
 # T10.2 (test/connect.test.ts): the states through the channel of the F1, and s.user.
 src/v1.ts :: const FINAL: Record<number, CloseReason> = { 4403: "revoked", ==> const FINAL: Record<number, CloseReason> = {
-src/v1.ts :: theme: theme === "light" || theme === "dark" ? theme : d.user.theme, ==> theme: typeof theme === "string" ? theme : d.user.theme,
-src/v1.ts :: typeof locale === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(locale) ? locale ==> typeof locale === "string" ? locale
-src/v1.ts :: : d.user.locale, ==> : null,
+src/v1.ts :: theme: m.theme === "light" || m.theme === "dark" ? m.theme : keep ? u.theme : null, ==> theme: typeof m.theme === "string" ? m.theme : keep ? u.theme : null,
+src/v1.ts :: locale: typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) ? l : keep ? u.locale : null, ==> locale: typeof l === "string" ? l : keep ? u.locale : null,
+src/v1.ts :: locale: typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) ? l : keep ? u.locale : null, ==> locale: typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) ? l : null,
 src/v1.ts :: this.user = { ...this.user, id: ==> this.user = { locale: null, theme: null, id:
 src/v1.ts :: id: hex(t.get(TLV_USER_PSEUDONYM) as Uint8Array) ==> id: null
 # T10.2, review of 15/10 (test/f1.test.ts): the races of the hidden tab, the token and close().
@@ -178,9 +223,9 @@ src/v1.ts :: if (r.status === 429 && isObj(body) && body.error === "session_limi
 src/v1.ts :: if (r.status === 429 && isObj(body) && body.error === "session_limit") ==> if (r.status === 429)
 src/v1.ts :: return { stop: "session_limit" }; ==> return { stop: "logout" };
 src/v1.ts :: this.#opts.onClose?.(code); ==> void code;
-src/v1.ts :: if (code === 4401) tell(4401); ==> if (code === 4401 || code === 1006) tell(4401);
-src/v1.ts :: if (code === 4401) tell(4401); ==> if (code === 4401) tell(4403);
-src/v1.ts :: const o: ConnectOptions = { ...opts, getToken: fresh, onStop, onClose, storagePort }; ==> const o: ConnectOptions = { ...opts, getToken: fresh, onStop, storagePort };
+src/v1.ts :: if (code === 4401) { ==> if (code === 4401 || code === 1006) {
+src/v1.ts :: tell(4401); // the frame reloads once ==> tell(4403);
+src/v1.ts :: getToken: fresh, onStop, onClose, storagePort, tokenAt ==> getToken: fresh, onStop, storagePort, tokenAt
 # Decision of 15/10, night (test/connect.test.ts): a ticket refused with 401 twice (the login expired) tells the frame
 # devui:closed 4401, and the lib closes with logout; a 401 the fresh token clears tells nothing.
 src/v1.ts :: if (r.status === 401 && d?.state !== "closed") tell(4401); ==> // no notice
@@ -194,7 +239,7 @@ src/rx.ts :: 0x7e: -4096, // LAST_STATE: 0 to 4,096 B (D20) ==> 0x7e: -4097, // 
 src/rx.ts :: 0x7d: 8, // LAST_STATE_AT_MS (F2, §13b.3) ==> 0x7d: 4, // LAST_STATE_AT_MS
 src/rx.ts :: 0x7f: 1, // LAST_STATE_FLAGS ==> 0x7f: 2, // LAST_STATE_FLAGS
 src/rx.ts :: 0x03: 8, // SERVER_TIME_MS (F2, §13b.3) ==> 0x03: 4, // SERVER_TIME_MS
-src/rx.ts :: 0x52, 0x03, 0x7e, 0x7d, 0x7f]], ==> 0x52]],
+src/rx.ts :: 0x52, 0x03, 0x7e, 0x7d, 0x7f, 0x83]], ==> 0x52, 0x83]],
 src/v1.ts :: this.#skew = server === undefined ? 0 : server - Date.now(); ==> this.#skew = 0;
 src/v1.ts :: if (meta.state) this.#setLastKnown( ==> if (false) this.#setLastKnown(
 src/v1.ts :: if (known && known.at > at) return; ==> // always replaced
@@ -209,3 +254,27 @@ src/rx.ts :: 0x5e: 1, // QUOTA_KIND ==> 0x5e: 2, // QUOTA_KIND
 # (no loopback at all) is killed by test/sim.test.ts, which this script does not run: it needs esbuild, outside the copy.
 src/v1.ts :: const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/; ==> const PORTAL_ORIGIN = /^(https?:\/\/[a-z0-9.-]+)(:\d+)?$/;
 src/v1.ts :: const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/; ==> const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1)[a-z0-9.-]*)(:\d+)?$/;
+
+# 22/12 (test/online.test.ts, test/prazo.test.ts, test/connect.test.ts, test/f1.test.ts): no token from the host. Its
+# plain `token: null` and no answer in time are no token for now: `reconnecting` with the backoff, the network back
+# included, and the token the relay refused (4401, ticket 401) never goes again; `error: "ended"`, no port, a token out
+# of shape and a getToken of the page are `logout`, as before.
+# Not listed, equivalent: "? [had, true] : await ask()" => "? [had, false] : ...": a reused token is a token, and the
+# flag is read only without one. And "if (t) this.#token = t;" => "this.#token = t as string;": only connect() sets
+# `redial`, and its dial never reads the Device's token.
+src/v1.ts :: if (!token || !http) return ended ? { stop: "logout" } : { wait: 0 }; ==> if (!token || !http) return { stop: "logout" };
+src/v1.ts :: if (!token || !http) return ended ? { stop: "logout" } : { wait: 0 }; ==> if (!token || !http) return { wait: 0 };
+src/v1.ts :: done(t, m.token === null && m.error !== "ended"); ==> done(t);
+src/v1.ts :: done(t, m.token === null && m.error !== "ended"); ==> done(t, m.token === null);
+src/v1.ts :: done(t, m.token === null && m.error !== "ended"); ==> done(t, m.error !== "ended");
+src/v1.ts :: done(t, m.token === null && m.error !== "ended"); ==> done(t, m.token === null && m.error !== "end");
+src/v1.ts :: const cancel = deadline(doc, PORT_WAIT_MS, () => done(null, true)); ==> const cancel = deadline(doc, PORT_WAIT_MS, () => done(null));
+src/v1.ts :: if (now) later(); ==> ;
+src/v1.ts :: return [t, !later]; ==> return [t, true];
+src/v1.ts :: return [t, !later]; ==> return [t, false];
+src/v1.ts :: let later = false; ==> let later = true;
+src/v1.ts :: if (!t && !this.#opts.redial?.()) this.#stop("logout"); ==> if (!t) this.#stop("logout");
+src/v1.ts :: tokenAt: () => (had ? tokenAt : undefined), redial: () => !heldPort?.vault }; ==> tokenAt: () => (had ? tokenAt : undefined) };
+src/v1.ts :: redial: () => !heldPort?.vault }; ==> redial: () => true };
+src/v1.ts :: had = null; // the dial asks a fresh one ==> // kept
+src/v1.ts :: had = null; // refused: never reused ==> // kept

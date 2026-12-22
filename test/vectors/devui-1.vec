@@ -1,6 +1,6 @@
 # devui.1: vetores de conformidade (T1.2)
 # GERADO por gen_vectors.py; não edite à mão. Formato: README.md desta pasta.
-# 1085 casos
+# 1086 casos
 
 case codec/header
   doc Os 8 bytes do cabeçalho em little-endian.
@@ -7800,11 +7800,20 @@ case user/token/renewed-new-zone
 end
 
 case user/token/none
-  doc Sem token (null): nada das preferências vale; a lib fecha com logout (§12.1).
+  doc Sem token (null): nada das preferências vale; a lib segue em reconnecting e pede de novo (§12.1).
   role user
   before pt-BR dark America/Sao_Paulo
   ask 7
   port {"type":"devui:token","id":7,"token":null,"locale":"en","theme":"light","time_zone":"UTC"}
+  expect token null
+end
+
+case user/token/ended
+  doc Sem token com error "ended" (a sessão ou o acesso acabou): nada das preferências vale; a lib fecha com logout (§12.1).
+  role user
+  before pt-BR dark America/Sao_Paulo
+  ask 7
+  port {"type":"devui:token","id":7,"token":null,"error":"ended","locale":"en","theme":"light","time_zone":"UTC"}
   expect token null
 end
 

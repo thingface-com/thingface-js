@@ -238,8 +238,10 @@ async function runUser(c: UserCase): Promise<string[]> {
   const win: WindowLike = { parent, addEventListener: (_t, f) => listeners.add(f), removeEventListener: (_t, f) => listeners.delete(f) };
   const [mine, portal] = channel();
   let answer: (id: unknown) => unknown = (id) => ({ type: "devui:token", id, token: TOKEN });
+  let asks = 0;
   portal.addEventListener("message", ({ data: m }) => {
     const type = (m as { type?: unknown }).type;
+    if (type === "devui:token") asks++;
     if (type === "devui:token" && !vault) portal.postMessage(answer((m as { id: unknown }).id));
     if (type === "devui:open" && vault) {
       // the frame's tunnel, open: the relay's WELCOME, as the vault's frame hands it (the DATA in clear)
@@ -275,10 +277,18 @@ async function runUser(c: UserCase): Promise<string[]> {
       } else if (s.kind === "port" && s.msg.type === "devui:token") {
         answer = (id) => ({ ...s.msg, id: s.msg.id === c.ask ? id : s.msg.id });
         const ws = last();
+        const before4401 = asks;
         ws.drop(4401);
-        if (!(await until(() => d.state === "closed" || (last() !== ws && d.state === "online")))) failures.push(`o token não assentou: ${d.state}`);
-        if ((d.state as string) === "closed") {
+        // no token (proposal of 22/12/2026): the plain `token: null` is no token for now, and the lib, reconnecting,
+        // asks again at its next attempt, never with the token the relay refused; with `error: "ended"`, `logout`
+        const again = () => d.state === "reconnecting" && asks >= before4401 + 2 && last() === ws;
+        if (!(await until(() => d.state === "closed" || again() || (last() !== ws && d.state === "online")))) failures.push(`o token não assentou: ${d.state}`);
+        if (again()) await until(() => d.state === "closed" || asks >= before4401 + 3); // the second answer was read
+        if ((d.state as string) === "closed" || again()) {
           got.push("token null");
+          // the end of the session closes, and only it (the .vec says it in the doc of token/none and token/ended)
+          const want = s.msg.error === "ended" ? "logout" : null;
+          if (d.closeReason !== want) failures.push(`sem token, o closeReason: ${d.closeReason}, esperado ${want}`);
           if (line() !== before) failures.push(`sem token, o user mudou: ${line()}`);
         } else got.push("token present", line());
       } else if (s.kind === "env") {

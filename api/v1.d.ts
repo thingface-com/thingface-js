@@ -14,12 +14,28 @@
  * `POST /_devui/ticket` and opens the WebSocket with the ticket. The ticket's refusals are the close reasons (403
  * `revoked`, 410 `unlinked`, 451 `blocked`, a 401 twice `logout`, and a 429 `session_limit`: the plan's ceiling of tabs
  * on the device, which the lib does not retry, decision of 15/10, T2.3); the others reconnect with backoff. The token
- * is reused while it is younger than 4 min; an older one is asked again before the ticket.
+ * is reused while it is younger than 4 min; an older one is asked again before the ticket. No token from the host
+ * (proposal of 22/12/2026): its `token: null` (its network, its server, its deadline) or no answer in time is no token
+ * for now, and the lib goes on reconnecting with its backoff, the network back included; `logout` comes when the host
+ * says the session or the access is over (`token: null` with `error: "ended"`), and, as before, with no port, a token
+ * out of shape, or no token from a getToken of the page.
  *
  * A tab hidden for 5 min (scope §7.5, proposal) closes its connection and stops dialing: the state is `reconnecting`
  * (no cloud, and it will come back), with no close reason, and what was pending fails with OFFLINE. As the page is
  * shown again (`visibilitychange`), the lib opens at once, with a ticket of its own (never before an attempt the
  * server's RETRY_AFTER_MS pushed back); a timer the browser held back past the 5 min counts as run.
+ *
+ * The deadlines of what waits for an answer (`request`, `send` with `ack: 'device'`, the host's `devui:storage`,
+ * `devui:db`, `devui:files` and `devui:token`, and the wait for the port; proposal of 21/12/2026) count the time the
+ * page runs: the app's process frozen by the system (Android), a page the browser froze or the device asleep does not
+ * eat them. A deadline's timer that fires more than 2 s late gives 3 s more instead of TIMEOUT (up to 3 times), and the
+ * page shown again or resumed gives each deadline at least 3 s; a page that runs still ends each one.
+ *
+ * The network back (the window's `online`) or the page shown again, while a reconnection waits out its backoff (up to
+ * 120 s), cuts the wait (proposal of 22/12/2026): the count of failures starts over and the next attempt goes in 0–2 s,
+ * the window of the first attempt after any drop, never before the server's RETRY_AFTER_MS nor the GOAWAY's instant. A
+ * hidden page waits to be shown; and at most one cut each 10 s, so a network that comes and goes does not dial in a
+ * burst. `offline` changes nothing: a connection that survived the blip stays, and a dead one is the keepalive's.
  *
  * The page runs in an opaque origin (decision of 16/10, "UIs de placa sem cookies": the relay's CSP `sandbox` without
  * `allow-same-origin`), where cookies, localStorage, sessionStorage, IndexedDB and the Cache Storage throw. What the
@@ -300,7 +316,8 @@ export interface ConnectOptions {
     /** F0: the development secret; default: `t` in location.hash. */
     token?: string;
     /** Gives a fresh token of the channel: the lib renews with it every ~4 min, and asks it again after a 4401. A
-     * null, an empty string or a rejection after a 4401 closes with `logout`. With T10.1, the portal's port. */
+     * null, an empty string or a rejection after a 4401 closes with `logout`. With T10.1, the portal's port, whose plain
+     * `token: null` is no token for now: the lib goes on reconnecting. */
     getToken?: () => string | null | Promise<string | null>;
     /** default: ws(s)://<location.host>/_devui/ws */
     url?: string;
