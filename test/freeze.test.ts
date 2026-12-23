@@ -47,7 +47,7 @@ test("the three controls of T14.7: a rename and a parameter fail, a new function
 });
 
 test("the rest of what breaks", () => {
-  breaks(plant("    close(): void;\n", ""), "removido: Device.close");
+  breaks(plant("    get canDirect(): boolean;\n    close(): void;\n", "    get canDirect(): boolean;\n"), "removido: Device.close");
   breaks(plant("send(data: Message, opts?: {\n        ack?: \"relay\" | \"device\";",
     "send(data: Message, opts?: {\n        ack?: \"relay\";"), "mudou: Device.send");
   breaks(plant("export declare class DevuiError extends Error {", "export declare class DevuiError {"),
@@ -61,7 +61,7 @@ test("the rest of what breaks", () => {
 });
 
 test("what passes: new members, a new overload, a union widened, comments, reformatting", () => {
-  passes(plant("    close(): void;\n", "    close(): void;\n    readonly rtt: number | null;\n"), "Device.rtt");
+  passes(plant("    get canDirect(): boolean;\n    close(): void;\n", "    get canDirect(): boolean;\n    close(): void;\n    readonly rtt: number | null;\n"), "Device.rtt");
   passes(plant("    maxMsg?: number;\n}", "    maxMsg?: number;\n    region?: string;\n}"), "ConnectOptions.region");
   passes(plant("    timeZone: string | null;\n}", "    timeZone: string | null;\n    name: string;\n}"), "User.name");
   passes(plant("    on(ev: \"update\", fn: (u: Update) => void): () => void;\n",
@@ -69,12 +69,12 @@ test("what passes: new members, a new overload, a union widened, comments, refor
     "    on(ev: \"presence\", fn: (p: Presence) => void): () => void;\n"), "presence");
   passes(plant("| \"closed\" | \"session_limit\";", "| \"closed\" | \"session_limit\" | \"suspended\";"), "suspended");
   // the four unions are open (decision of 16/10): a state and a role widen as the close reason and the code do
-  passes(plant("\"reconnecting\" | \"closed\";", "\"reconnecting\" | \"closed\" | \"sleeping\";"), "sleeping");
+  passes(plant("\"offline\" | \"reconnecting\" | \"closed\";", "\"offline\" | \"reconnecting\" | \"closed\" | \"sleeping\";"), "sleeping");
   passes(plant("\"owner\" | \"operator\" | \"reader\";", "\"owner\" | \"operator\" | \"reader\" | \"installer\";"),
     "installer");
   const v = passes(plant("/** The device's answer, or TIMEOUT. */", "/** The device's answer (reworded), or TIMEOUT. */"));
   assert.deepEqual(v.additions, []);
-  assert.deepEqual(passes(plant("    close(): void;", "    close( ):   void;")).additions, []);
+  assert.deepEqual(passes(plant("    get canDirect(): boolean;\n    close(): void;", "    get canDirect(): boolean;\n    close( ):   void;")).additions, []);
 });
 
 // T22.4 (10/11, scope 2026-11-10-fuso-e-preferencias-na-ui §2.4): `User.timeZone` and `on("user")` went into the lock
@@ -115,7 +115,7 @@ test("a value changed in a constant or an enum breaks, also inside a string lite
 });
 
 test("a new required parameter, an optional member made required, readonly taken off, a generic, a rename", () => {
-  breaks(plant("    close(): void;\n", "    close(force: boolean): void;\n"), "mudou: Device.close");
+  breaks(plant("    get canDirect(): boolean;\n    close(): void;\n", "    get canDirect(): boolean;\n    close(force: boolean): void;\n"), "mudou: Device.close");
   breaks(plant("    device?: string;\n", "    device: string;\n"), "mudou: ConnectOptions.device");
   breaks(plant("    readonly storage: DeviceStorage;\n", "    storage: DeviceStorage;\n"), "mudou: Device.storage");
   breaks(plant("    get(key: string): Promise<unknown>;\n", "    get<T>(key: string): Promise<T>;\n"),
@@ -151,11 +151,11 @@ test("--accept takes an addition and refuses a break, leaving api/v1.d.ts as it 
     const run = () => spawnSync(process.execPath, [fileURLToPath(new URL("../tools/api.ts", import.meta.url)),
       "--accept", "--built", built, "--frozen", frozen], { encoding: "utf8" });
     writeFileSync(frozen, FROZEN);
-    writeFileSync(built, plant("    close(): void;\n", ""));
+    writeFileSync(built, plant("    get canDirect(): boolean;\n    close(): void;\n", "    get canDirect(): boolean;\n"));
     const no = run();
     assert.equal(no.status, 1, no.stdout + no.stderr);
     assert.equal(readFileSync(frozen, "utf8"), FROZEN);
-    const added = plant("    close(): void;\n", "    close(): void;\n    readonly rtt: number | null;\n");
+    const added = plant("    get canDirect(): boolean;\n    close(): void;\n", "    get canDirect(): boolean;\n    close(): void;\n    readonly rtt: number | null;\n");
     writeFileSync(built, added);
     const yes = run();
     assert.equal(yes.status, 0, yes.stdout + yes.stderr);

@@ -3,7 +3,7 @@
 import { buildSync } from "esbuild";
 
 const r = buildSync({
-  entryPoints: ["src/v1.ts", "src/index.ts"],
+  entryPoints: ["src/v1.ts", "src/index.ts", "src/direct.ts"],
   outdir: "dist",
   bundle: true,
   minify: true,

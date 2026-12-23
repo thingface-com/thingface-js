@@ -20,8 +20,13 @@ const visit = (f: string): void => {
 };
 visit("v1.js");
 console.log(`total: ${total} B com gzip (teto ${GOAL} B)`);
+// The direct channel (src/direct.ts, §13p, P90) is loaded only by the page that calls `direct()`: outside the ceiling, with one of
+// its own.
+const DIRECT = 6 * 1024;
+const direct = gzipSync(readFileSync(new URL("../dist/direct.js", import.meta.url)), { level: 9 }).length;
+console.log(`direct.js (à parte, só para quem chama direct()): ${direct} B com gzip (teto ${DIRECT} B)`);
 // The vault mode's cipher (src/vault.ts, P79 §6.4) is the portal's, never the page's: outside v1.js and its ceiling,
 // measured apart, minified as the lib is.
 const vault = buildSync({ entryPoints: ["src/vault.ts"], bundle: true, minify: true, format: "esm", target: "es2022", legalComments: "none", write: false });
 console.log(`vault.js (à parte, fora do teto; a moldura do portal): ${gzipSync(vault.outputFiles[0]?.contents ?? new Uint8Array(), { level: 9 }).length} B com gzip`);
-process.exit(total > GOAL ? 1 : 0);
+process.exit(total > GOAL || direct > DIRECT ? 1 : 0);

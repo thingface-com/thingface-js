@@ -74,7 +74,15 @@
  * v1 may add a state, so a page that switches over it keeps a `default`. */
 export type State = "connecting" | "online" | "offline" | "reconnecting" | "closed";
 /** The code of a `DevuiError`. Open: a later v1 may add one (a `default` in a page's switch). */
-export type Code = "OFFLINE" | "FORBIDDEN" | "TOO_LARGE" | "RATE_LIMITED" | "EXPIRED" | "TIMEOUT" | "CLOSED" | "BAD_FRAME" | "UNAVAILABLE" | "QUOTA" | "INVALID" | "NOT_FOUND";
+export type Code = "OFFLINE" | "FORBIDDEN" | "TOO_LARGE" | "RATE_LIMITED" | "EXPIRED" | "TIMEOUT" | "CLOSED" | "BAD_FRAME" | "UNAVAILABLE" | "QUOTA" | "INVALID" | "NOT_FOUND"
+/** `direct()` (§13p.4): the device, the cloud or the browser has no direct channel. */
+ | "DIRECT_UNSUPPORTED"
+/** `direct()`: this access (a guest link without the permission) may not open one. */
+ | "DIRECT_FORBIDDEN"
+/** `direct()`: the networks did not let the page and the device reach each other. */
+ | "DIRECT_BLOCKED"
+/** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
+ | "DIRECT_QUOTA";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
  * with 429 `session_limit`, the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
  * and the page may tell the user the plan's limit was reached, and call connect() again later (once another tab
@@ -134,6 +142,56 @@ export interface DeviceStorage {
     delete(key: string): Promise<void>;
     /** Every key kept, in order. */
     keys(): Promise<string[]>;
+}
+/** The direct channel with the device (spec §13p, `Device.direct`): open, or being made again by itself, or closed for good. */
+export type DirectState = "open" | "reconnecting" | "closed";
+export interface DirectMessage {
+    /** The live stream it came by, 0 to 15. */
+    stream: number;
+    data: ArrayBuffer | string;
+}
+export interface DirectStatus {
+    state: DirectState;
+    /** With `open`: the live connection was made again, and what was on its way was lost. */
+    reopened: boolean;
+    /** With `reconnecting` and `closed`: why, as the close code (1000 to 4999); null: unknown. */
+    reason: number | null;
+}
+export interface DirectInfo {
+    /** `turn`: through a relay server, which counts in the account's allowance; null: not known yet. */
+    path: "direct" | "turn" | null;
+    rttMs: number | null;
+    /** Bytes a second that came by the live connection lately. */
+    rate: number;
+    /** The page and the device leave by the same public address and still go through the relay: the browser, or the
+     * network, does not let them talk inside the house. */
+    sameNetwork: boolean;
+}
+export interface DirectOptions {
+    /** How long the first connection may take (15 s). */
+    timeoutMs?: number;
+    /** `eager` makes the transfers' connection as soon as the live one is up; `lazy`, the default, at the first request. */
+    transfers?: "eager" | "lazy";
+}
+export interface DirectRequestOptions {
+    signal?: AbortSignal;
+    /** 30 s, counted from the call. */
+    timeoutMs?: number;
+}
+/** A page's direct channel. */
+export interface DirectChannel {
+    readonly state: DirectState;
+    on(ev: "message", fn: (m: DirectMessage) => void): () => void;
+    on(ev: "state", fn: (s: DirectStatus) => void): () => void;
+    /** Resolves when the last piece of it left the queue; OFFLINE when the live connection is down or falls meanwhile. */
+    send(data: unknown, opts?: {
+        stream?: number;
+    }): Promise<void>;
+    /** The device's answer, up to 4 MB, by the transfers' connection. At most 16 at a time wait for theirs; the others take
+     * their turn. OFFLINE when that connection falls with it in course. */
+    request(data: unknown, opts?: DirectRequestOptions): Promise<ArrayBuffer | string>;
+    info(): DirectInfo;
+    close(): void;
 }
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
 export declare class DevuiError extends Error {
@@ -375,6 +433,12 @@ export declare class Device {
     /** On an app's page (F3 T10.3, spec §13d): the device of `alias`, with this same shape; null for an alias the token
      * did not reach (no link of its owner, or the link revoked) and on a device's page. */
     device(alias: string): Device | null;
+    /** The direct channel (spec §13p): heavy data straight between this page and the device's program, by WebRTC, up to 4 MB a
+     * message, instead of through the cloud. One per device: asked again while there is one, it is the same. Rejects with
+     * DIRECT_UNSUPPORTED, DIRECT_FORBIDDEN, DIRECT_BLOCKED or DIRECT_QUOTA, or OFFLINE and the others of `send`. */
+    direct(opts?: DirectOptions): Promise<DirectChannel>;
+    /** Whether the device and the cloud offer the direct channel to this tab now: `direct()` would try. */
+    get canDirect(): boolean;
     close(): void;
 }
 /** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online

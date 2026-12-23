@@ -72,7 +72,9 @@
  */
 
 import { encodeHeader, encodeTlv, HDR_SIZE } from "./protocol.ts";
+import type { Channel, Host } from "./direct.ts";
 import { appDevices, F, T, WebReceiver } from "./rx.ts";
+
 
 // TLVs of the browser leg (spec §4.1); the frame types and flags come from the receiver (rx.ts).
 const TLV_MAX_RX_FRAME = 0x20;
@@ -99,6 +101,7 @@ const TLV_LAST_STATE_AT_MS = 0x7d;
 const TLV_LAST_STATE = 0x7e;
 const TLV_LAST_STATE_FLAGS = 0x7f;
 const TLV_APP_DEVICES = 0x83;
+const TLV_RTC_CAPS = 0xc9;
 
 /** Until WELCOME carries the device's limits: the smallest the SDK accepts (spec §7.4). */
 const DEFAULT_MAX_FRAME = 1024;
@@ -165,7 +168,15 @@ export type Code =
   | "UNAVAILABLE"
   | "QUOTA"
   | "INVALID"
-  | "NOT_FOUND";
+  | "NOT_FOUND"
+  /** `direct()` (§13p.4): the device, the cloud or the browser has no direct channel. */
+  | "DIRECT_UNSUPPORTED"
+  /** `direct()`: this access (a guest link without the permission) may not open one. */
+  | "DIRECT_FORBIDDEN"
+  /** `direct()`: the networks did not let the page and the device reach each other. */
+  | "DIRECT_BLOCKED"
+  /** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
+  | "DIRECT_QUOTA";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
  * with 429 `session_limit`, the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
  * and the page may tell the user the plan's limit was reached, and call connect() again later (once another tab
@@ -231,6 +242,61 @@ export interface DeviceStorage {
   delete(key: string): Promise<void>;
   /** Every key kept, in order. */
   keys(): Promise<string[]>;
+}
+
+/** The direct channel with the device (spec §13p, `Device.direct`): open, or being made again by itself, or closed for good. */
+export type DirectState = "open" | "reconnecting" | "closed";
+
+export interface DirectMessage {
+  /** The live stream it came by, 0 to 15. */
+  stream: number;
+  data: ArrayBuffer | string;
+}
+
+export interface DirectStatus {
+  state: DirectState;
+  /** With `open`: the live connection was made again, and what was on its way was lost. */
+  reopened: boolean;
+  /** With `reconnecting` and `closed`: why, as the close code (1000 to 4999); null: unknown. */
+  reason: number | null;
+}
+
+export interface DirectInfo {
+  /** `turn`: through a relay server, which counts in the account's allowance; null: not known yet. */
+  path: "direct" | "turn" | null;
+  rttMs: number | null;
+  /** Bytes a second that came by the live connection lately. */
+  rate: number;
+  /** The page and the device leave by the same public address and still go through the relay: the browser, or the
+   * network, does not let them talk inside the house. */
+  sameNetwork: boolean;
+}
+
+export interface DirectOptions {
+  /** How long the first connection may take (15 s). */
+  timeoutMs?: number;
+  /** `eager` makes the transfers' connection as soon as the live one is up; `lazy`, the default, at the first request. */
+  transfers?: "eager" | "lazy";
+}
+
+export interface DirectRequestOptions {
+  signal?: AbortSignal;
+  /** 30 s, counted from the call. */
+  timeoutMs?: number;
+}
+
+/** A page's direct channel. */
+export interface DirectChannel {
+  readonly state: DirectState;
+  on(ev: "message", fn: (m: DirectMessage) => void): () => void;
+  on(ev: "state", fn: (s: DirectStatus) => void): () => void;
+  /** Resolves when the last piece of it left the queue; OFFLINE when the live connection is down or falls meanwhile. */
+  send(data: unknown, opts?: { stream?: number }): Promise<void>;
+  /** The device's answer, up to 4 MB, by the transfers' connection. At most 16 at a time wait for theirs; the others take
+   * their turn. OFFLINE when that connection falls with it in course. */
+  request(data: unknown, opts?: DirectRequestOptions): Promise<ArrayBuffer | string>;
+  info(): DirectInfo;
+  close(): void;
 }
 
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
@@ -455,6 +521,10 @@ export interface ConnectOptions {
    * forgotten) and chooses between the backoff and `logout` (proposal of 22/12/2026). Not in the vault mode: no token
    * goes through the port, and the 4401 of the tunnel, which already asked for one, is `logout`. */
   redial?: () => boolean;
+  /** @internal The direct channel's module and the browser's WebRTC, injected in the tests. */
+  directModule?: () => Promise<{ Channel: typeof Channel }>;
+  /** @internal */
+  RTCPeerConnection?: Host["RTCPeerConnection"];
 }
 
 /** @internal The part of the document the lib uses: whether the page is hidden, and when that changes; and the Page
@@ -686,6 +756,10 @@ export class Device {
   #faltam = 0;
   /** The app's own Device, once its WELCOME came (§13d): it has no device to send to, with devices linked or none. */
   #isApp = false;
+  /** RTC_CAPS, of the WELCOME or of the last presence: the cloud lets this tab open a direct channel with the device now (§13p.4). */
+  #caps = 0;
+  #direct: Channel | null = null;
+  #directing: Promise<DirectChannel> | null = null;
 
   static {
     takeUser = (d, m, keep) => {
@@ -767,7 +841,53 @@ export class Device {
     return this.#kids.get(alias) ?? null;
   }
 
+  /** The direct channel (spec §13p): heavy data straight between this page and the device's program, by WebRTC, up to 4 MB a
+   * message, instead of through the cloud. One per device: asked again while there is one, it is the same. Rejects with
+   * DIRECT_UNSUPPORTED, DIRECT_FORBIDDEN, DIRECT_BLOCKED or DIRECT_QUOTA, or OFFLINE and the others of `send`. */
+  direct(opts: DirectOptions = {}): Promise<DirectChannel> {
+    return (this.#directing ??= this.#openDirect(opts).catch((e) => {
+      this.#directing = null;
+      throw e;
+    }));
+  }
+
+  /** Whether the device and the cloud offer the direct channel to this tab now: `direct()` would try. */
+  get canDirect(): boolean {
+    return this.#caps !== 0 && this.state === "online" && (this.#opts.RTCPeerConnection ?? globalThis.RTCPeerConnection) !== undefined;
+  }
+
+  async #openDirect(opts: DirectOptions): Promise<DirectChannel> {
+    if (this.state !== "online") throw new DevuiError(this.state === "closed" ? "CLOSED" : "OFFLINE");
+    if (!this.canDirect) throw new DevuiError("DIRECT_UNSUPPORTED");
+    const root = this.#root ?? this;
+    // apart from this file, and only for who asks: in its own folder, of its own version
+    const load = this.#opts.directModule ?? ((): Promise<{ Channel: typeof Channel }> => import(new URL("./direct.js", import.meta.url).href));
+    const m = await load().catch(() => null);
+    if (!m) throw new DevuiError("UNAVAILABLE");
+    if ((this.state as State) === "closed") throw new DevuiError("CLOSED");
+    return new Promise((resolve, reject) => {
+      const host: Host = {
+        ready: () => root.#ws !== null && this.state === "online",
+        send: (payload) => {
+          const ws = root.#ws;
+          if (!ws || (this.#root && root.#byIndex.get(this.#dev) !== this)) return false;
+          const id = root.#nextId++;
+          const room = this.#maxFrame - HDR_SIZE;
+          for (let at = 0; at < payload.length; at += room) {
+            this.#tx(ws, T.RTC, at + room < payload.length ? F.MORE : 0, id, payload.subarray(at, at + room));
+          }
+          return true;
+        },
+        error: (code, ms) => new DevuiError(code, ms),
+        RTCPeerConnection: (this.#opts.RTCPeerConnection ?? globalThis.RTCPeerConnection) as Host["RTCPeerConnection"],
+        done: () => (this.#direct = this.#directing = null),
+      };
+      this.#direct = new m.Channel(host, opts, resolve, reject);
+    });
+  }
+
   close(): void {
+    this.#direct?.close();
     this.#stop("closed");
   }
 
@@ -788,6 +908,7 @@ export class Device {
   #setState(s: State): void {
     if (this.state === s) return;
     this.state = s;
+    if (s === "online") this.#direct?.online();
     this.#emit("state", s);
   }
 
@@ -944,6 +1065,7 @@ export class Device {
   #away(): void {
     this.#failAll("OFFLINE");
     this.#setState("reconnecting");
+    this.#direct?.offline();
     for (const k of this.#kids.values()) k.#away();
   }
 
@@ -987,6 +1109,7 @@ export class Device {
     this.#ws = null;
     this.closeReason = reason;
     this.#setState("closed");
+    this.#direct?.stop(Number(Object.keys(FINAL).find((k) => FINAL[Number(k)] === reason) ?? 4401));
     if (ws && reason === "closed") ws.close(1000);
     this.#failAll("CLOSED");
     // tell the frame the channel closed for a revocation (§12.1): the portal re-checks the access at once, so the
@@ -1069,11 +1192,11 @@ export class Device {
     }
     if (this.#hello === 0) this.#f0(); // the WELCOME is the first frame of a relay of the F1: this one is of the F0
     if (!h || !to || to.state === "closed") return; // a piece, or a type this version does not know (P7)
-    to.#got(o, h, t);
+    to.#got(o, h, t, buf.subarray(HDR_SIZE));
   }
 
   /** What the receiver let through, on the device it is of. */
-  #got(o: ReturnType<WebReceiver["feed"]>, h: { type: number; flags: number; id: number }, t: Tlvs): void {
+  #got(o: ReturnType<WebReceiver["feed"]>, h: { type: number; flags: number; id: number }, t: Tlvs, raw: Uint8Array): void {
     if (o.kind === "deliver") this.#data(h, o.data);
     else if (o.kind === "error") {
       // a reply the receiver refused (past the limit, pieces that do not match) fails its request at once with that
@@ -1109,6 +1232,7 @@ export class Device {
           this.#closed(ws, 1012);
         });
       }
+      else if (h.type === T.RTC) this.#direct?.frame(raw);
       // PONG: nothing but the keepalive's clock
     }
   }
@@ -1204,6 +1328,7 @@ export class Device {
   #presence(t: Tlvs): void {
     const on = num(t.get(TLV_PRESENCE));
     if (on === undefined) return;
+    this.#caps = (t.get(TLV_RTC_CAPS)?.[0] ?? 0) & 1;
     const was = this.#told;
     this.#told = on;
     if (was !== undefined && was !== on) this.#opts.onPresence?.();
