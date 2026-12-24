@@ -508,7 +508,7 @@ export class VaultRx {
 export interface SocketLike {
   binaryType: string;
   onmessage: ((ev: { data: unknown }) => void) | null;
-  onclose: ((ev: { code: number }) => void) | null;
+  onclose: ((ev: { code: number; reason?: string }) => void) | null;
   onerror: ((ev: unknown) => void) | null;
   send(d: Bytes): void;
   close(code?: number): void;
@@ -532,7 +532,7 @@ export interface DialOptions {
 }
 
 /** The ticket's refusals as the close codes the lib knows (P79 §6.1): 403 → 4403, 410 → 4410, 451 → 4451; 401 asks a
- * fresh token once and then 4401; 429 `session_limit` → 4409 (the lib stops without retrying, as for a sixth tab); any
+ * fresh token once and then 4401; 429 `session_limit` → 4429, which goes to the lib with that reason; any
  * other refusal and the network → 1006 (the lib backs off and dials again). */
 export function dialer(o: DialOptions): Dial {
   return async () => {
@@ -567,7 +567,7 @@ export function dialer(o: DialOptions): Dial {
         continue;
       }
       const code = ({ 401: 4401, 403: 4403, 410: 4410, 451: 4451 } as Record<number, number>)[r.status];
-      return code ?? (r.status === 429 && body?.error === "session_limit" ? 4409 : 1006);
+      return code ?? (r.status === 429 && body?.error === "session_limit" ? 4429 : 1006);
     }
   };
 }
@@ -742,7 +742,7 @@ export class VaultTunnel {
       return;
     }
     if (typeof r === "number") {
-      this.#o.toLib({ type: "devui:close", code: r });
+      this.#o.toLib({ type: "devui:close", code: r, ...(r === 4429 ? { reason: "session_limit" } : {}) });
       return;
     }
     this.#ws = r;
@@ -758,7 +758,8 @@ export class VaultTunnel {
         if (chan !== this.#chan) return;
         this.#ws = null;
         this.#drop();
-        this.#o.toLib({ type: "devui:close", code: ev.code });
+        // the relay's reason goes along (4429 `session_limit`: the lib stops, and says why)
+        this.#o.toLib({ type: "devui:close", code: ev.code, ...(ev.reason ? { reason: ev.reason } : {}) });
       });
     r.onerror = () => undefined;
     const renew = (): void =>

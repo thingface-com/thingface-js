@@ -450,3 +450,67 @@ test("a ticket refused with 401 and the host without a token for now: reconnecti
     d.close();
   }
 });
+
+// The session limit past the ticket (found by the first app with 4 tabs open, 23/12/2026): the ticket counts one relay's
+// tabs, production has two relays, and the device's connection refuses the tab with 4429 `session_limit`.
+test("4429 session_limit on a page that just opened: closed with the reason, no retry", async () => {
+  const d = await online();
+  const k = FakeWS.all.length;
+  await advance(500); // the refusal comes after the WELCOME
+  last().drop(4429, "session_limit");
+  assert.deepEqual([d.state, d.closeReason], ["closed", "session_limit"]);
+  await advance(300_000);
+  assert.equal(FakeWS.all.length, k);
+});
+
+test("control: a 4429 with no reason, or the reason with another code, is a drop like any other", async () => {
+  for (const [code, why] of [[4429, ""], [1013, "session_limit"]] as const) {
+    const d = await online();
+    try {
+      const k = FakeWS.all.length;
+      last().drop(code, why);
+      assert.equal(d.state, "reconnecting");
+      await advance(2_100);
+      assert.deepEqual([FakeWS.all.length, d.state], [k + 1, "online"], String(code));
+    } finally {
+      d.close();
+    }
+  }
+});
+
+test("4429 session_limit on a page that was up: its own old connection may hold the place, so it tries for 2 min", async () => {
+  const d = await online();
+  try {
+    await advance(6_000);
+    last().drop(1006); // the network changed; the relay still has the old tab
+    const t0 = Date.now();
+    let tries = 0;
+    for (let n = FakeWS.all.length; d.state !== "closed"; ) {
+      await advance(100);
+      assert.ok(Date.now() - t0 < 400_000, "it ends");
+      if (FakeWS.all.length === n) continue;
+      n = FakeWS.all.length;
+      tries++;
+      await advance(400);
+      last().drop(4429, "session_limit");
+    }
+    assert.ok(tries >= 4, `${tries} tries`);
+    assert.ok(Date.now() - t0 >= 120_000, `gave up after ${Date.now() - t0} ms`);
+    assert.equal(d.closeReason, "session_limit");
+  } finally {
+    d.close();
+  }
+  // and the place freed meanwhile: the page is back
+  const e = await online();
+  try {
+    await advance(6_000);
+    last().drop(1006);
+    await advance(2_100);
+    last().drop(4429, "session_limit");
+    assert.equal(e.state, "reconnecting");
+    await advance(5_000);
+    assert.equal(e.state, "online");
+  } finally {
+    e.close();
+  }
+});

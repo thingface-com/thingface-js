@@ -29,6 +29,7 @@
     "portal.js",
     "portal-core.js",
     "example",
+    "lib",
     "NOTICE"
   ]
 }

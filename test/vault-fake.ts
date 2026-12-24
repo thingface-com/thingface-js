@@ -189,7 +189,7 @@ export const u32 = (n: number) => {
 export class Relay implements SocketLike {
   binaryType = "";
   onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
+  onclose: ((ev: { code: number; reason?: string }) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
   sent: Buffer[] = [];
   closed: number | null = null;

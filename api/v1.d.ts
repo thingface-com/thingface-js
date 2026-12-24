@@ -84,7 +84,8 @@ export type Code = "OFFLINE" | "FORBIDDEN" | "TOO_LARGE" | "RATE_LIMITED" | "EXP
 /** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
  | "DIRECT_QUOTA";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
- * with 429 `session_limit`, the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
+ * with 429 `session_limit`, or the channel closed with 4429 and that same reason (23/12/2026: a page that was connected
+ * tries again for 2 min first), the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
  * and the page may tell the user the plan's limit was reached, and call connect() again later (once another tab
  * closed). Open: a later v1 may add a reason (a `default` in a page's switch). */
 export type CloseReason = "revoked" | "unlinked" | "blocked" | "logout" | "replaced" | "closed" | "session_limit";

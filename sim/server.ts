@@ -6,7 +6,8 @@
  *   (`devui:hello`, `devui:port`, `devui:token`, `devui:storage`, `devui:closed`, `devui:presence`), with a panel of the device;
  * - the label's origin, http://localhost:<port>/, serves the bundle under `/_t/<credential>/` (an absolute path does
  *   not open, as in the cloud), in an opaque origin (CSP `sandbox` without `allow-same-origin`), the lib at
- *   `/_devui/v1.js`, `/_devui/env`, `POST /_devui/ticket` and the WebSocket `/_devui/ws` (devui-web.1);
+ *   `/_devui/v1.js`, ThingFace's own style sheets and fonts at `/_devui/lib/thingface-ui@<version>/`, `/_devui/env`,
+ *   `POST /_devui/ticket` and the WebSocket `/_devui/ws` (devui-web.1);
  * - the relay checks every frame of the tab in the order of §3.4 (sim/wire.ts) and refuses what is out of the
  *   protocol with the code and a sentence saying why; the device is a script of the developer (`SimDevice`).
  *
@@ -145,6 +146,23 @@ const TYPES: Record<string, string> = {
  * since the decision of 30/10 (Q8, F3 T14.7), without allow-popups: the lib asks the portal (`devui:link`). */
 const SANDBOX = "sandbox allow-scripts allow-forms allow-downloads allow-modals";
 const here = fileURLToPath(new URL(".", import.meta.url));
+
+/** The file of `/_devui/lib/<name>@<version>/<file>`, as the cloud serves it: from sim/lib, by the exact version or by the
+ * major alone (`thingface-ui@1`: the newest 1.x.y here). Null: not here. */
+export function libFile(path: string, dir = join(here, "lib")): string | null {
+  const m = /^\/_devui\/lib\/([a-z0-9][a-z0-9.-]*)@(\d+(?:\.\d+\.\d+)?)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(path);
+  if (!m || !existsSync(dir)) return null;
+  const [, name, version, file] = m as unknown as [string, string, string, string];
+  let folder = `${name}@${version}`;
+  if (!version.includes(".")) {
+    const n = (f: string) => f.slice(name.length + 1).split(".").map(Number) as [number, number, number];
+    const all = readdirSync(dir).filter((f) => f.startsWith(`${folder}.`)).sort((a, b) => n(b)[1] - n(a)[1] || n(b)[2] - n(a)[2]);
+    if (all[0] === undefined) return null;
+    folder = all[0];
+  }
+  // the exact name, as in the cloud: the disk of Windows and macOS takes any case
+  return readdirSync(dir).includes(folder) && readdirSync(join(dir, folder)).includes(file) ? join(dir, folder, file) : null;
+}
 
 interface TokenRec {
   token: string;
@@ -413,6 +431,12 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
 
   const label = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     if (path === "/_devui/v1.js") return sendText(res, 200, TYPES[".js"] as string, lib, LABEL_HDRS);
+    if (path.startsWith("/_devui/lib/")) {
+      const f = libFile(path);
+      if (f) return sendText(res, 200, TYPES[extname(f)] ?? "text/plain; charset=utf-8", readFileSync(f), LABEL_HDRS);
+      say("info", `GET ${path}: 404. O simulador só tem o pacote thingface-ui (${readdirSync(join(here, "lib")).join(", ")}); a nuvem pode ter outros`);
+      return sendText(res, 404, "text/plain", "404", LABEL_CSP);
+    }
     if (path === "/_devui/env") return json(res, 200, { mode: "cloud", portalOrigins: [portalOrigin()] }, LABEL_CSP);
     if (path === "/_devui/ticket") {
       if (req.method === "OPTIONS") {

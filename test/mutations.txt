@@ -90,7 +90,7 @@ src/v1.ts :: this.#pingMs = (num(t.get(TLV_PING_INTERVAL_S)) ?? PING_INTERVAL_S)
 src/v1.ts :: this.#tx(ws, T.TOKEN, 0, this.#nextId++, ==> this.#tx(ws, T.TOKEN, 0, 0,
 src/v1.ts :: this.#renew(!t); // the next one ==> // no next one
 src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#stop("logout");
-src/v1.ts :: const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : undefined); ==> const reason = FINAL[code];
+src/v1.ts :: const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : code === 4429 && why === "session_limit" && this.#full() ? why : undefined); ==> const reason = FINAL[code];
 src/v1.ts :: 4409: "replaced", ==> 
 src/v1.ts :: if (goaway) wait = Math.max(retryAfter, goaway - now, 0); ==> if (!1) wait = 0;
 src/v1.ts :: if (goaway) wait = Math.max(retryAfter, goaway - now, 0); ==> if (goaway) wait = Math.max(retryAfter, goaway - now, 0), this.#attempt++;

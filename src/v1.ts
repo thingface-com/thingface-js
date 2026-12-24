@@ -111,6 +111,10 @@ const FIRST_RETRY_MS = 2_000;
 const RETRY_CEIL_MS = 120_000;
 /** A connection that lasted this long was healthy: the backoff starts over (mirror of D9). */
 const HEALTHY_MS = 60_000;
+/** A session refused at the device's limit (4429 `session_limit`): the refusal comes well before UP_MS, and a page that
+ * was up tries again for LIMIT_MS, past the PONG_TIMEOUT_S of its old connection. */
+const UP_MS = 5_000;
+const LIMIT_MS = 120_000;
 /** A RETRY_AFTER_MS older than this no longer holds the next reconnection. */
 const RETRY_AFTER_TTL_MS = 60_000;
 /** What the device sent before the page listened, kept for the first listener: the newest, up to this (proposal). */
@@ -178,7 +182,8 @@ export type Code =
   /** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
   | "DIRECT_QUOTA";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
- * with 429 `session_limit`, the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
+ * with 429 `session_limit`, or the channel closed with 4429 and that same reason (23/12/2026: a page that was connected
+ * tries again for 2 min first), the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
  * and the page may tell the user the plan's limit was reached, and call connect() again later (once another tab
  * closed). Open: a later v1 may add a reason (a `default` in a page's switch). */
 export type CloseReason = "revoked" | "unlinked" | "blocked" | "logout" | "replaced" | "closed" | "session_limit";
@@ -637,7 +642,7 @@ export interface WebSocketLike {
   readyState: number;
   onopen: ((ev: unknown) => void) | null;
   onmessage: ((ev: { data: unknown }) => void) | null;
-  onclose: ((ev: { code: number }) => void) | null;
+  onclose: ((ev: { code: number; reason?: string }) => void) | null;
   onerror: ((ev: unknown) => void) | null;
   send(data: Uint8Array): void;
   close(code?: number): void;
@@ -709,6 +714,8 @@ export class Device {
   #attempt = 0;
   #retryAfter = { ms: 0, at: 0 };
   #openedAt = 0;
+  /** When a connection the device had taken (up for UP_MS) ended. */
+  #upAt = 0;
   /** The reconnection timer, and the timers of the current connection (WELCOME, keepalive, token, GOAWAY). */
   #timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Per connection: 0 waits for the WELCOME, 1 a relay of the F0, 2 of the F1. */
@@ -968,7 +975,7 @@ export class Device {
     ws.onmessage = (ev) => {
       if (ws === this.#ws && ev.data instanceof ArrayBuffer) this.#in(new Uint8Array(ev.data));
     };
-    ws.onclose = (ev) => this.#closed(ws, ev.code);
+    ws.onclose = (ev) => this.#closed(ws, ev.code, ev.reason);
     ws.onerror = () => {};
   }
 
@@ -986,15 +993,16 @@ export class Device {
     this.#settle();
   }
 
-  #closed(ws: WebSocketLike, code: number): void {
+  #closed(ws: WebSocketLike, code: number, why?: string): void {
     if (ws !== this.#ws) return;
     this.#ws = null;
     if (this.state === "closed") return;
     this.#opts.onClose?.(code);
     const goaway = this.#goaway;
     this.#clear();
+    if (this.#openedAt && Date.now() - this.#openedAt >= UP_MS) this.#upAt = Date.now();
     const get = this.#opts.getToken;
-    const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : undefined);
+    const reason = FINAL[code] ?? (code === 4401 && !get ? "logout" : code === 4429 && why === "session_limit" && this.#full() ? why : undefined);
     if (reason !== undefined) {
       this.#stop(reason);
       return;
@@ -1018,6 +1026,13 @@ export class Device {
       return;
     }
     this.#backoff(goaway);
+  }
+
+  /** The device refused the session at its limit after the ticket let it through (the ticket counts the tabs of one relay
+   * only). A page that just opened stops; one that was up a moment ago may be refused by its own old connection, which the
+   * relay drops within PONG_TIMEOUT_S: it goes on trying for LIMIT_MS. */
+  #full(): boolean {
+    return Date.now() - this.#upAt >= LIMIT_MS;
   }
 
   /** Reconnects: in the GOAWAY's instant without counting a failure, else with full jitter, first attempt in 0–2 s,

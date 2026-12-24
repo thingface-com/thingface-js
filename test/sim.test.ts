@@ -5,13 +5,13 @@
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect as tcp, type Socket } from "node:net";
 import { pathToFileURL } from "node:url";
-import { startSimulator, type Simulator } from "../sim/server.ts";
+import { libFile, startSimulator, type Simulator } from "../sim/server.ts";
 import { createPortal, type Portal } from "../sim/portal-core.js";
 import { decodeHeader, encodeHeader, encodeTlv } from "../src/protocol.ts";
 
@@ -651,4 +651,40 @@ test("controle: a cauda de uma mensagem recusada acaba no último pedaço; o mes
   ws.send(raw(T.DATA, 0, 1, new Uint8Array(10))); // the same id again, out of any message: §3.3
   assert.deepEqual(await next("4400 do id repetido"), { type: T.ERROR, id: 1, code: 4400 });
   ws.close();
+});
+
+test("o pacote thingface-ui abre pela versão exata e pelo @1, com os bytes do pacote e o tipo da nuvem; o resto é 404", async () => {
+  const get = (p: string) => fetch(`${sim.label}/_devui/lib/${p}`);
+  const exact = await get("thingface-ui@1.0.0/thingface-tokens.css");
+  assert.equal(exact.status, 200);
+  assert.equal(exact.headers.get("content-type"), "text/css; charset=utf-8");
+  assert.equal(exact.headers.get("access-control-allow-origin"), "*"); // a font of an opaque origin is asked with CORS
+  const css = await exact.text();
+  assert.match(css, /--tf-accent: #f2a93b/);
+  assert.equal(await (await get("thingface-ui@1/thingface-tokens.css")).text(), css);
+  const fonts = await (await get("thingface-ui@1/thingface-fonts.css")).text();
+  const files = [...fonts.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1] as string);
+  assert.equal(files.length, 4);
+  for (const f of files) {
+    const r = await get(`thingface-ui@1/${f}`);
+    assert.deepEqual([r.status, r.headers.get("content-type"), Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()], [200, "font/woff2", "wOF2"], f);
+  }
+  for (const p of ["thingface-ui@2/thingface-tokens.css", "thingface-ui@1.0/thingface-tokens.css", "thingface-ui@1/nada.css", "thingface-ui@1/THINGFACE-tokens.css", "thingface-ui/x.css",
+    "thingface-ui@1/..%2f..%2fserver.ts", "uplot@1.6.32/uPlot.min.css"]) {
+    const r = await get(p);
+    assert.equal(r.status, 404, p);
+    await r.body?.cancel();
+  }
+});
+
+test("o @1 é a versão 1 mais nova, em número e não em texto", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devui-lib-"));
+  for (const v of ["1.9.0", "1.10.0", "1.10.2", "10.0.0"]) {
+    mkdirSync(join(dir, `a@${v}`));
+    writeFileSync(join(dir, `a@${v}`, "x.css"), v);
+  }
+  assert.equal(libFile("/_devui/lib/a@1/x.css", dir), join(dir, "a@1.10.2", "x.css"));
+  assert.equal(libFile("/_devui/lib/a@10/x.css", dir), join(dir, "a@10.0.0", "x.css"));
+  assert.equal(libFile("/_devui/lib/a@2/x.css", dir), null);
+  rmSync(dir, { recursive: true });
 });

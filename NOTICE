@@ -2,3 +2,6 @@ ThingFace
 Copyright 2026 START BIT SISTEMAS LTDA
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The interface package thingface-ui (sim/lib/ in the repository, lib/ in the package) includes the Latin subset of the IBM Plex fonts (ibm-plex-*.woff2), Copyright 2017 IBM
+Corp. with Reserved Font Name "Plex", under the SIL Open Font License 1.1 (see LICENSE in that folder).

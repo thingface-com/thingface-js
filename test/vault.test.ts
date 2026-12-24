@@ -311,13 +311,48 @@ test("túnel: a lib manda devui:open de novo; o canal anterior fecha", async () 
   assert.equal(relays[1]?.closed, null);
 });
 
+test("túnel: o limite de sessões chega à lib com o motivo, da recusa do ticket e do fechamento do relay", async () => {
+  const got: unknown[] = [];
+  const relays: Relay[] = [];
+  let recusa: number | null = 4429;
+  const placa = new Placa(randomBytes(32));
+  const t = new VaultTunnel({
+    device: new Uint8Array(placa.device),
+    psk: new Uint8Array(placa.psk),
+    user: await generateKey("js"),
+    dial: async () => {
+      if (recusa !== null) return recusa;
+      const r = new Relay(placa);
+      relays.push(r);
+      return r;
+    },
+    toLib: (m) => got.push(m),
+  });
+  t.fromLib({ type: "devui:open", v: 1 });
+  await until(() => got.length === 1, "a recusa do ticket");
+  assert.deepEqual(got.pop(), { type: "devui:close", code: 4429, reason: "session_limit" });
+  recusa = null;
+  for (const [ev, m] of [
+    [{ code: 4429, reason: "session_limit" }, { type: "devui:close", code: 4429, reason: "session_limit" }],
+    [{ code: 1006, reason: "" }, { type: "devui:close", code: 1006 }],
+  ] as const) {
+    t.fromLib({ type: "devui:open", v: 1 });
+    const k = relays.length;
+    await until(() => relays.length === k + 1 && !!relays[k]?.onclose, "o canal");
+    relays[k]?.onclose?.(ev);
+    await until(() => got.some((x) => (x as { type: string }).type === "devui:close"), "o fechamento");
+    assert.deepEqual(got.filter((x) => (x as { type: string }).type === "devui:close"), [m]);
+    got.length = 0;
+  }
+});
+
 test("túnel: as recusas do ticket viram os fechamentos da lib", async () => {
   const { dialer } = await import("../src/vault.ts");
   const casos: [number, unknown, number][] = [
     [403, { error: "revoked" }, 4403],
     [410, { error: "unlinked" }, 4410],
     [451, { error: "blocked" }, 4451],
-    [429, { error: "session_limit" }, 4409],
+    [429, { error: "session_limit" }, 4429],
     [429, { error: "rate" }, 1006],
     [503, { error: "unavailable" }, 1006],
   ];

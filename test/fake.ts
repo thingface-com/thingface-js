@@ -10,7 +10,7 @@ export class FakeWS implements WebSocketLike {
   readyState = 0;
   onopen: ((ev: unknown) => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
+  onclose: ((ev: { code: number; reason?: string }) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
   sent: Uint8Array[] = [];
   closedWith: number | null = null;
@@ -50,9 +50,9 @@ export class FakeWS implements WebSocketLike {
     f.set(payload, 8);
     this.onmessage?.({ data: f.buffer });
   }
-  drop(code: number): void {
+  drop(code: number, reason = ""): void {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
   frames() {
     return this.sent.map((b) => {
