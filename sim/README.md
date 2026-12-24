@@ -85,7 +85,7 @@ the one before. From the module, `sim.setUser({ time_zone: "Asia/Tokyo" })` does
   library opens no link at all.
 - Import the library by its absolute path, `/_devui/v1.js`, never from a CDN or bundled in.
 - ThingFace's style sheets and fonts open at `/_devui/lib/thingface-ui@1/` (the newest version 1) and at an exact version
-  (`thingface-ui@1.0.0`), as in the cloud, and take no room in the bundle.
+  (`thingface-ui@1.0.1`), as in the cloud, and take no room in the bundle.
 
 Not simulated: the page of an app with several devices, the plan's quotas, the bundle's signature, and real accounts.
 Opened outside the portal, at `http://localhost:<port>/_t/<credential>/#t=sim`, the page uses the development secret of

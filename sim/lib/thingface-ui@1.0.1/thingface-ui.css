@@ -1,0 +1,147 @@
+/* ThingFace pieces for a device's interface: optional, over thingface-tokens.css. Plain classes, no script. Copy the
+   file, or the first block (the page) and the ones you use. The guide is docs/aparencia.md (docs/en/aparencia.md in English). */
+
+/* the page: the background goes on <html>, so nothing white shows under a short page or when it is pulled down */
+html { background: var(--tf-bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--tf-bg); color: var(--tf-text);
+  font: 400 15px/22px var(--tf-font-sans); -webkit-tap-highlight-color: transparent;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+a { color: var(--tf-link); text-underline-offset: 3px; }
+.tf-page { max-width: 720px; margin: 0 auto; padding: var(--tf-space-4); display: grid; gap: var(--tf-space-4); }
+.tf-page > * { min-width: 0; }
+
+/* text */
+.tf-title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.tf-heading { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.tf-muted { margin: 0; font-size: 13px; line-height: 20px; color: var(--tf-text-muted); }
+.tf-value { font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.tf-value small { font-size: 18px; font-weight: 500; letter-spacing: 0; color: var(--tf-text-muted); }
+.tf-mono { font-family: var(--tf-font-mono); font-size: 13px; }
+
+/* the card, and a row with something at each end */
+.tf-card {
+  display: grid; align-content: start; gap: var(--tf-space-4); padding: var(--tf-space-4);
+  border: 1px solid var(--tf-border); border-radius: var(--tf-radius-l);
+  background: var(--tf-surface); box-shadow: var(--tf-shadow-1);
+}
+.tf-card > * { min-width: 0; }
+.tf-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tf-space-2) var(--tf-space-4); }
+.tf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--tf-space-4); }
+
+/* buttons: one .tf-button-primary per screen */
+.tf-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--tf-border-strong); border-radius: var(--tf-radius); background: var(--tf-surface);
+  color: var(--tf-text); font: 600 15px/20px var(--tf-font-sans); text-decoration: none; cursor: pointer;
+}
+.tf-button:hover { background: var(--tf-hover); border-color: var(--tf-border-control); }
+.tf-button-primary { background: var(--tf-accent); border-color: var(--tf-accent-border); color: var(--tf-on-accent); }
+.tf-button-primary:hover { background: var(--tf-accent-hover); border-color: var(--tf-accent-border); }
+.tf-button-danger { border-color: var(--tf-danger-border); color: var(--tf-danger); }
+.tf-button-danger:hover { background: var(--tf-danger-bg); border-color: var(--tf-danger-border); }
+.tf-button-danger-solid { background: var(--tf-danger-solid); border-color: var(--tf-danger-solid); color: var(--tf-on-danger); }
+.tf-button-danger-solid:hover { background: var(--tf-danger-solid); border-color: var(--tf-text); }
+.tf-button:disabled { background: var(--tf-surface-2); border-color: var(--tf-border); color: var(--tf-text-disabled); cursor: not-allowed; }
+
+/* fields: 16 px, or the iPhone zooms the page when one gets the focus */
+.tf-field { display: grid; gap: 6px; }
+.tf-label { font-size: 13px; line-height: 20px; font-weight: 600; }
+.tf-input {
+  width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--tf-border-control); border-radius: var(--tf-radius);
+  background: var(--tf-field); color: var(--tf-text); font: 400 16px/22px var(--tf-font-sans);
+}
+textarea.tf-input { padding: 10px 12px; }
+.tf-input::placeholder { color: var(--tf-text-subtle); opacity: 1; }
+.tf-input[aria-invalid="true"] { border-color: var(--tf-danger); }
+.tf-input:disabled { background: var(--tf-surface-2); border-color: var(--tf-border); color: var(--tf-text-disabled); }
+.tf-error { margin: 0; font-size: 13px; line-height: 20px; color: var(--tf-danger); }
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--tf-control); }
+.tf-range { display: block; width: 100%; height: 44px; margin: 0; }
+
+/* the switch: <input type="checkbox" role="switch" class="tf-switch"> */
+.tf-switch {
+  -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 52px; height: 32px; margin: 0;
+  border-radius: var(--tf-radius-full); background: var(--tf-border-control); cursor: pointer; transition: background-color .15s ease-out;
+}
+.tf-switch::before { content: ""; position: absolute; inset: -6px 0; }
+.tf-switch::after {
+  content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--tf-on-control); transition: transform .15s ease-out;
+}
+.tf-switch:checked { background: var(--tf-control); }
+.tf-switch:checked::after { transform: translateX(20px); }
+.tf-switch:disabled { background: var(--tf-surface-2); box-shadow: inset 0 0 0 1px var(--tf-border-control); cursor: not-allowed; }
+.tf-switch:disabled::after { background: var(--tf-border-control); }
+.tf-switch:checked:disabled { background: var(--tf-text-disabled); box-shadow: none; }
+.tf-switch:checked:disabled::after { background: var(--tf-surface); }
+
+/* one choice among a few: buttons with aria-pressed */
+.tf-segmented { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--tf-border); border-radius: var(--tf-radius); background: var(--tf-surface-2); }
+.tf-segmented button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 5px; background: transparent; color: var(--tf-text-muted); font: 500 14px/20px var(--tf-font-sans); cursor: pointer; }
+.tf-segmented button:hover { color: var(--tf-text); }
+.tf-segmented button[aria-pressed="true"] { background: var(--tf-control); color: var(--tf-on-control); font-weight: 600; }
+.tf-segmented button:disabled { color: var(--tf-text-disabled); cursor: not-allowed; }
+.tf-segmented button[aria-pressed="true"]:disabled { background: var(--tf-border-strong); color: var(--tf-text); }
+
+/* state: the word always comes with the color */
+.tf-badge { display: inline-flex; justify-self: start; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: var(--tf-radius-full); background: var(--tf-surface-2); color: var(--tf-text-muted); font-size: 13px; line-height: 18px; font-weight: 500; }
+.tf-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.tf-badge-ok { background: var(--tf-ok-bg); color: var(--tf-ok); }
+.tf-badge-ok::before { background: var(--tf-ok-solid); box-shadow: none; }
+.tf-badge-warn { background: var(--tf-warn-bg); color: var(--tf-warn); }
+.tf-badge-warn::before { background: var(--tf-warn-solid); box-shadow: none; }
+.tf-badge-danger { background: var(--tf-danger-bg); color: var(--tf-danger); }
+.tf-badge-danger::before { background: currentColor; box-shadow: none; }
+
+.tf-note { margin: 0; padding: 12px 14px; border: 1px solid var(--tf-info-border); border-radius: var(--tf-radius); background: var(--tf-info-bg); color: var(--tf-text); font-size: 14px; line-height: 20px; }
+.tf-note-ok { border-color: var(--tf-ok-border); background: var(--tf-ok-bg); }
+.tf-note-warn { border-color: var(--tf-warn-border); background: var(--tf-warn-bg); }
+.tf-note-danger { border-color: var(--tf-danger-border); background: var(--tf-danger-bg); }
+
+/* a level: <div class="tf-meter"><i style="width: 40%"></i></div> */
+.tf-meter { height: 8px; border-radius: var(--tf-radius-s); background: var(--tf-surface-2); overflow: hidden; }
+.tf-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--tf-control); }
+.tf-meter-ok > i { background: var(--tf-ok-solid); }
+.tf-meter-warn > i { background: var(--tf-warn-solid); }
+.tf-meter-danger > i { background: var(--tf-danger-solid); }
+
+/* the keyboard's focus: after the pieces, so no shadow of theirs hides the ring */
+:focus-visible { outline: 2px solid transparent; box-shadow: var(--tf-focus-ring); }
+/* Safari's engine drops the shadow of a control it draws itself: there, and only there, the same ring as an outline */
+@supports (hanging-punctuation: first) {
+  :where(select):focus-visible,
+  :where(button:not([class]):not(.tf-segmented *)):focus-visible,
+  :where(textarea:not([class])):focus-visible,
+  :where(input[type="range"]):focus-visible,
+  :where(input[type="checkbox"]:not(.tf-switch)):focus-visible,
+  :where(input[type="radio"]):focus-visible,
+  :where(input[type="color"]):focus-visible,
+  :where(input[type="date"]:not([class])):focus-visible,
+  :where(input[type="time"]:not([class])):focus-visible,
+  :where(input[type="datetime-local"]:not([class])):focus-visible,
+  :where(input[type="month"]:not([class])):focus-visible,
+  :where(input[type="week"]:not([class])):focus-visible,
+  :where(input[type="submit"]:not([class])):focus-visible,
+  :where(input[type="button"]:not([class])):focus-visible,
+  :where(input[type="reset"]:not([class])):focus-visible { outline: 2px solid var(--tf-focus); outline-offset: 2px; }
+}
+
+/* the system's high contrast (Windows) takes the backgrounds away: what is drawn only with them gets the system's colors */
+@media (forced-colors: active) {
+  .tf-switch, .tf-meter { border: 1px solid ButtonText; }
+  .tf-switch, .tf-switch::after, .tf-meter > i, .tf-badge::before, .tf-segmented button[aria-pressed="true"] { forced-color-adjust: none; }
+  .tf-switch, .tf-switch:disabled { background: Canvas; box-shadow: none; }
+  .tf-switch::after { top: 3px; left: 3px; background: ButtonText; }
+  .tf-switch:checked, .tf-meter > i { background: Highlight; }
+  .tf-switch:checked::after { background: HighlightText; }
+  .tf-switch:disabled, .tf-switch:checked:disabled { background: Canvas; border-color: GrayText; }
+  .tf-switch:disabled::after, .tf-switch:checked:disabled::after { background: GrayText; }
+  .tf-segmented button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+  .tf-badge::before { background: transparent; box-shadow: inset 0 0 0 4px CanvasText; }
+  :focus-visible { outline-color: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -662,6 +662,9 @@ test("o pacote thingface-ui abre pela versão exata e pelo @1, com os bytes do p
   const css = await exact.text();
   assert.match(css, /--tf-accent: #f2a93b/);
   assert.equal(await (await get("thingface-ui@1/thingface-tokens.css")).text(), css);
+  const ui = async (v: string) => (await get(`thingface-ui@${v}/thingface-ui.css`)).text();
+  assert.equal(await ui("1"), await ui("1.0.1"), "o @1 é a versão mais nova");
+  assert.notEqual(await ui("1.0.0"), await ui("1.0.1"), "a 1.0.0 fica como saiu");
   const fonts = await (await get("thingface-ui@1/thingface-fonts.css")).text();
   const files = [...fonts.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1] as string);
   assert.equal(files.length, 4);
