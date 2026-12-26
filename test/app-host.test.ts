@@ -299,3 +299,24 @@ test("M2.2: o prazo de um connect() sem resposta não tira a função de outro c
     mock.timers.reset();
   }
 });
+
+test("abertura imediata: o bilhete que vem com o token abre o canal sem pedir outro, uma vez só", async () => {
+  const w = webview();
+  FakeWS.greet = (ws) => ws.push(0x70, 0, 1, welcome());
+  const h = http();
+  const p = connect(opts({ fetch: h.fetch, window: w.win }));
+  await until(() => w.posted.length > 0, "devui:hello");
+  w.host({ type: "devui:port" });
+  await until(() => w.msgs().some((m) => m.type === "devui:token"), "devui:token");
+  const ask = w.msgs().find((m) => m.type === "devui:token") as { id: number };
+  w.host({ type: "devui:token", id: ask.id, token: TOKEN, ticket: "T/dado", locale: "pt-BR", theme: "dark", time_zone: "America/Sao_Paulo" });
+  const d = await p;
+  assert.equal(last().url, "wss://rotulo.conteudo.test/_devui/ws?t=T%2Fdado");
+  assert.deepEqual(h.calls.map((c) => c.url), ["/_devui/env"]);
+  // the connection drops: the next one is with a ticket of the page's own
+  const before = FakeWS.all.length;
+  last().onclose?.({ code: 1006 } as never);
+  await until(() => FakeWS.all.length > before, "a reconexão");
+  assert.equal(last().url, "wss://rotulo.conteudo.test/_devui/ws?t=T-app");
+  d.close();
+});

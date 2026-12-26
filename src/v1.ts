@@ -69,11 +69,21 @@
  * `on('user')` fires only when one of them changed. In the vault mode there is no token: the portal sends a
  * `devui:user` by the vault's port right after the `devui:vault`, and at each change. In the local mode, the board's
  * env brings the locale and the time zone of its owner's account.
+ *
+ * The page's own route (proposal of 25/12/2026, spec §12.1): `route`, from the page's first line, with the one the host
+ * put in the fragment (`route=`), and `devui:route` both ways through the port once the host announces it keeps a history
+ * (src/route.ts).
+ *
+ * Whether the person sees the page (proposal of 26/12/2026, spec §13r): `visible`, from the page's first line, puts
+ * together the host's `devui:visible` and `document.hidden` (src/visible.ts). The channel does not close for the host's
+ * word: the 5 min above are of `document.hidden` alone.
  */
 
 import { encodeHeader, encodeTlv, HDR_SIZE } from "./protocol.ts";
 import type { Channel, Host } from "./direct.ts";
 import { appDevices, F, T, WebReceiver } from "./rx.ts";
+import { createRoute } from "./route.ts";
+import { createVisible } from "./visible.ts";
 
 
 // TLVs of the browser leg (spec §4.1); the frame types and flags come from the receiver (rx.ts).
@@ -302,6 +312,55 @@ export interface DirectChannel {
   request(data: unknown, opts?: DirectRequestOptions): Promise<ArrayBuffer | string>;
   info(): DirectInfo;
   close(): void;
+}
+
+/** How `route.go()` enters the history: `push`, a new step (the default); `replace`, the current step becomes it;
+ * `back`, back to the nearest step behind with that route, or a `replace` when there is none (closing an editor).
+ * Open: a later v1 may add one. */
+export type RouteMode = "push" | "replace" | "back";
+
+export interface RouteOptions {
+  mode?: RouteMode;
+  /** The screen's name, up to 60 characters, with no control character nor mark of direction (one out of that is none):
+   * what the app suggests for a shortcut to it on the phone's home screen. */
+  title?: string | null;
+  /** The screen's icon: the exact name of a PNG of the bundle, from its root (`icons/camera.png`). */
+  icon?: string | null;
+}
+
+/** Which screen of the page is open (proposal of 25/12/2026, spec §12.1), so the browser's and the phone's back, the
+ * reload and a copied address work inside the UI. A route is up to 255 characters of ASCII with no `/` in front
+ * (`cameras/3`), and `""` is the page's first screen; it goes without `& # ? \` nor quotes, `<`, `>` or a space, which go
+ * percent-encoded (`encodeURIComponent` of each part). The slash is left out because the cloud refuses, on upload, a UI
+ * with a quoted absolute path in its code; the address and the port show the same route with it (`#r=/cameras/3`).
+ * **A route only shows a screen: it never acts on the device** (a link of someone else may open it), and it carries no
+ * secret. A page that uses it makes no history of its own (`location.hash =`, `pushState`, `history.go`). With a host that keeps
+ * no history (one of before, the board's own page), it lives in the page's memory. */
+export interface Route {
+  /** The current route; from the first line of the page, before `connect()`. Never with a `/` in front: `cameras/3`,
+   * and `""` for the page's first screen. An unknown one is the page's to take as `""`. */
+  readonly current: string;
+  /** Changes the route at once, without waiting for the host: `current` is the new one, and each `on()` heard it, when
+   * it returns. The same route again only changes the name and the icon. One `/` in front is taken and means the same
+   * (the cloud refuses it written in quotes); two are out of shape. Throws a DevuiError `INVALID` for a route or a
+   * mode out of shape. */
+  go(route: string, opts?: RouteOptions): void;
+  /** The route changed, by `go()` or by the user's back and forward; `fn` gets it as `current` has it. Gives back what
+   * turns it off. */
+  on(fn: (route: string) => void): () => void;
+}
+
+/** Whether the person sees the page (proposal of 26/12/2026, spec §13r). The app may load a favorite's UI before the tap
+ * and keep it alive, out of sight, where `document.hidden` stays `false`: this value has both. Out of sight, the page
+ * goes on receiving and may ask for data, to be ready at the tap; it pauses video, audio, camera, a continuous animation
+ * and the repeated reading nobody sees, and takes them up again when shown. **Loading the page never acts on the
+ * device**: it may load with no tap at all. */
+export interface Visible {
+  /** `true` unless the host said the page is out of sight or `document.hidden` is `true`. It is there from the first line
+   * of the page; the host's word comes with its port, after `connect()` is called. */
+  readonly current: boolean;
+  /** The value changed; `fn` gets the new one. Gives back what turns it off. */
+  on(fn: (visible: boolean) => void): () => void;
 }
 
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
@@ -630,6 +689,8 @@ export interface PortLike {
   start?(): void;
   /** The vault mode (P79): the portal said `devui:vault`, and this port is the channel. */
   vault?: boolean;
+  /** A ticket the host sent with the token (the app, which asked both while the page loaded): the next dial's, once. */
+  ticket?: string;
 }
 
 /** @internal What a connection attempt needs: the URL of the WebSocket (or the channel itself: the portal's port, in the
@@ -904,12 +965,7 @@ export class Device {
   }
 
   #call(fn: Handler, ...args: unknown[]): void {
-    try {
-      (fn as (...a: unknown[]) => void)(...args);
-    } catch (e) {
-      if (typeof globalThis.reportError === "function") globalThis.reportError(e);
-      else console.error(e);
-    }
+    safely(fn, ...args);
   }
 
   #setState(s: State): void {
@@ -1477,6 +1533,29 @@ function fragment(hash: string, key: string): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
+function safely(fn: Handler, ...args: unknown[]): void {
+  try {
+    (fn as (...a: unknown[]) => void)(...args);
+  } catch (e) {
+    if (typeof globalThis.reportError === "function") globalThis.reportError(e);
+    else console.error(e);
+  }
+}
+
+const [pageRoute, routePort] = createRoute(
+  fragment((globalThis as { location?: Location }).location?.hash ?? "", "route"),
+  safely,
+  () => new DevuiError("INVALID"),
+);
+/** Which screen of the page is open. Import it as `import * as tf from "/_devui/v1.js"` and use `tf.route?.go(…)`:
+ * `import { route }` stops the whole page where the lib is older than it. */
+export const route: Route = pageRoute;
+
+const [pageVisible, visiblePort] = createVisible((globalThis as { document?: DocLike }).document, safely);
+/** Whether the person sees the page. Import it as `import * as tf from "/_devui/v1.js"` and use `tf.visible?.on(…)`:
+ * `import { visible }` stops the whole page where the lib is older than it. */
+export const visible: Visible = pageVisible;
+
 /** The portal's port (§7.3, steps 1 and 2): `devui:hello` to `window.parent`, only to the listed portals, every second;
  * the port is taken only from one of them and only from `window.parent`. Null when there is no parent or no port came. */
 function portalPort(win: WindowLike, origins: readonly string[], doc: DocLike | undefined): Promise<PortLike | null> {
@@ -1751,7 +1830,10 @@ function askToken(port: PortLike, user: (m: Record<string, unknown>) => void, la
       }
       if (m.type !== "devui:token" || m.id !== id) return;
       const t = typeof m.token === "string" && m.token.length <= 1024 && TOKEN_RE.test(m.token) ? m.token : null;
-      if (t) user(m);
+      if (t) {
+        user(m);
+        if (typeof m.ticket === "string") port.ticket = m.ticket;
+      }
       // `null` is the host without a token for now (its network, its server); with `error: "ended"`, the session or
       // the access is over; a token out of shape is none, for good
       done(t, m.token === null && m.error !== "ended");
@@ -1875,6 +1957,8 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
       .then((p) => {
         // the portal's `devui:user` (T22.4): only through this port, the token's, never from the window; in its exact
         // shape, the type and the three, no field more nor less
+        if (p) routePort(p);
+        if (p) visiblePort(p);
         if (p) (heldPort = p).addEventListener("message", ({ data: m }) => isObj(m) && m.type === "devui:user" && Object.keys(m).length === 4 && "locale" in m && "theme" in m && "time_zone" in m && (userSeq++, user(m)));
         else port = null; // asked again at the next attempt
         return p;
@@ -1941,6 +2025,11 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
     }
     let [token, ended] = had && Date.now() - tokenAt < TOKEN_RENEW_MS ? [had, true] : await ask();
     if (heldPort?.vault) return { url: portSocket(heldPort) };
+    const gift = heldPort?.ticket;
+    if (gift && token) {
+      delete heldPort!.ticket; // it opens one connection: refused, the next dial asks its own
+      return { url: `${base}?t=${encodeURIComponent(gift)}` };
+    }
     for (let tries = 0; ; tries++) {
       // no token for now (the host's network, its deadline): the backoff; the session over: `logout`
       if (!token || !http) return ended ? { stop: "logout" } : { wait: 0 };

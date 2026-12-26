@@ -1,6 +1,7 @@
 // The simulator's portal page in the browser: mounts the frame, answers it through portal-core.js, and draws the
 // device's panel from the server's events (/_sim/events).
 import { createPortal } from "/portal-core.js";
+import { createRouteHost } from "/portal-route.js";
 
 const $ = (id) => document.getElementById(id);
 const post = (body) =>
@@ -10,7 +11,7 @@ const post = (body) =>
     });
 
 export function start(frameUrl, labelOrigin) {
-  const frame = $("moldura");
+  let frame = $("moldura");
   // the portal keeps s.storage in its own browser storage (here, localStorage of the portal's origin)
   const PREFIX = "devui-sim:";
   const store = {
@@ -19,10 +20,13 @@ export function start(frameUrl, labelOrigin) {
     delete: (k) => localStorage.removeItem(PREFIX + k),
     keys: () => Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map((k) => k.slice(PREFIX.length)).sort(),
   };
+  // the page's route, in this page's history and address, as the portal's page of a device
+  const routes = createRouteHost({ url: true, log: (text) => post({ op: "portal", text, refused: false }) });
   let reloadedAt = 0;
   const portal = createPortal({
     labelOrigin,
     store,
+    routes,
     token: () => fetch("/_sim/token", { method: "POST" }).then((r) => r.json()),
     log: (text, refused) => post({ op: "portal", text, refused }),
     // devui:link (Q8): the confirmation, as the portal's; «Abrir» opens it without opener nor referrer, and takes no
@@ -53,8 +57,12 @@ export function start(frameUrl, labelOrigin) {
   const mount = () => {
     reloadedAt = Date.now();
     portal.reset();
-    frame.src = "about:blank";
-    setTimeout(() => (frame.src = frameUrl), 0);
+    // a new element, never a new src: a frame that navigates leaves a step of its own in the browser's history
+    const f = frame.cloneNode();
+    const route = routes.fragment();
+    f.src = frameUrl + (route ? `#${route}` : "");
+    frame.replaceWith(f);
+    frame = f;
   };
   window.addEventListener("message", (ev) => portal.onMessage(ev, frame.contentWindow));
   mount();
@@ -62,6 +70,10 @@ export function start(frameUrl, labelOrigin) {
   $("alternar").onclick = () => post({ op: "online", on: $("presenca").dataset.on !== "1" });
   $("queda").onclick = () => post({ op: "drop" });
   $("recarregar").onclick = mount;
+  $("avista").onchange = (e) => {
+    frame.classList.toggle("escondida", !e.target.checked);
+    portal.visible(e.target.checked);
+  };
   $("papel").onchange = (e) => post({ op: "role", role: e.target.value });
   $("enviar").onclick = () => post({ op: "send", text: $("texto").value, state: $("estado").checked });
 

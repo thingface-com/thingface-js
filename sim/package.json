@@ -28,6 +28,7 @@
     "portal.html",
     "portal.js",
     "portal-core.js",
+    "portal-route.js",
     "example",
     "lib",
     "NOTICE"

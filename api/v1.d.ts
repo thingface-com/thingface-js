@@ -69,6 +69,14 @@
  * `on('user')` fires only when one of them changed. In the vault mode there is no token: the portal sends a
  * `devui:user` by the vault's port right after the `devui:vault`, and at each change. In the local mode, the board's
  * env brings the locale and the time zone of its owner's account.
+ *
+ * The page's own route (proposal of 25/12/2026, spec §12.1): `route`, from the page's first line, with the one the host
+ * put in the fragment (`route=`), and `devui:route` both ways through the port once the host announces it keeps a history
+ * (src/route.ts).
+ *
+ * Whether the person sees the page (proposal of 26/12/2026, spec §13r): `visible`, from the page's first line, puts
+ * together the host's `devui:visible` and `document.hidden` (src/visible.ts). The channel does not close for the host's
+ * word: the 5 min above are of `document.hidden` alone.
  */
 /** The device's connection as the page sees it. Open, as `Code`, `CloseReason` and `Role` (decision of 16/10): a later
  * v1 may add a state, so a page that switches over it keeps a `default`. */
@@ -193,6 +201,51 @@ export interface DirectChannel {
     request(data: unknown, opts?: DirectRequestOptions): Promise<ArrayBuffer | string>;
     info(): DirectInfo;
     close(): void;
+}
+/** How `route.go()` enters the history: `push`, a new step (the default); `replace`, the current step becomes it;
+ * `back`, back to the nearest step behind with that route, or a `replace` when there is none (closing an editor).
+ * Open: a later v1 may add one. */
+export type RouteMode = "push" | "replace" | "back";
+export interface RouteOptions {
+    mode?: RouteMode;
+    /** The screen's name, up to 60 characters, with no control character nor mark of direction (one out of that is none):
+     * what the app suggests for a shortcut to it on the phone's home screen. */
+    title?: string | null;
+    /** The screen's icon: the exact name of a PNG of the bundle, from its root (`icons/camera.png`). */
+    icon?: string | null;
+}
+/** Which screen of the page is open (proposal of 25/12/2026, spec §12.1), so the browser's and the phone's back, the
+ * reload and a copied address work inside the UI. A route is up to 255 characters of ASCII with no `/` in front
+ * (`cameras/3`), and `""` is the page's first screen; it goes without `& # ? \` nor quotes, `<`, `>` or a space, which go
+ * percent-encoded (`encodeURIComponent` of each part). The slash is left out because the cloud refuses, on upload, a UI
+ * with a quoted absolute path in its code; the address and the port show the same route with it (`#r=/cameras/3`).
+ * **A route only shows a screen: it never acts on the device** (a link of someone else may open it), and it carries no
+ * secret. A page that uses it makes no history of its own (`location.hash =`, `pushState`, `history.go`). With a host that keeps
+ * no history (one of before, the board's own page), it lives in the page's memory. */
+export interface Route {
+    /** The current route; from the first line of the page, before `connect()`. Never with a `/` in front: `cameras/3`,
+     * and `""` for the page's first screen. An unknown one is the page's to take as `""`. */
+    readonly current: string;
+    /** Changes the route at once, without waiting for the host: `current` is the new one, and each `on()` heard it, when
+     * it returns. The same route again only changes the name and the icon. One `/` in front is taken and means the same
+     * (the cloud refuses it written in quotes); two are out of shape. Throws a DevuiError `INVALID` for a route or a
+     * mode out of shape. */
+    go(route: string, opts?: RouteOptions): void;
+    /** The route changed, by `go()` or by the user's back and forward; `fn` gets it as `current` has it. Gives back what
+     * turns it off. */
+    on(fn: (route: string) => void): () => void;
+}
+/** Whether the person sees the page (proposal of 26/12/2026, spec §13r). The app may load a favorite's UI before the tap
+ * and keep it alive, out of sight, where `document.hidden` stays `false`: this value has both. Out of sight, the page
+ * goes on receiving and may ask for data, to be ready at the tap; it pauses video, audio, camera, a continuous animation
+ * and the repeated reading nobody sees, and takes them up again when shown. **Loading the page never acts on the
+ * device**: it may load with no tap at all. */
+export interface Visible {
+    /** `true` unless the host said the page is out of sight or `document.hidden` is `true`. It is there from the first line
+     * of the page; the host's word comes with its port, after `connect()` is called. */
+    readonly current: boolean;
+    /** The value changed; `fn` gets the new one. Gives back what turns it off. */
+    on(fn: (visible: boolean) => void): () => void;
 }
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
 export declare class DevuiError extends Error {
@@ -442,6 +495,12 @@ export declare class Device {
     get canDirect(): boolean;
     close(): void;
 }
+/** Which screen of the page is open. Import it as `import * as tf from "/_devui/v1.js"` and use `tf.route?.go(…)`:
+ * `import { route }` stops the whole page where the lib is older than it. */
+export declare const route: Route;
+/** Whether the person sees the page. Import it as `import * as tf from "/_devui/v1.js"` and use `tf.visible?.on(…)`:
+ * `import { visible }` stops the whole page where the lib is older than it. */
+export declare const visible: Visible;
 /** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online
  * on a relay of the F0, reconnecting, or closed). */
 export declare function connect(opts?: ConnectOptions): Promise<Device>;

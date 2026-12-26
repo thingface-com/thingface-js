@@ -2,6 +2,8 @@
 // runs it; the tests run the same code. Each message must have the exact shape (a field more refuses it): what is out
 // of shape gets no answer, as in the portal, and the refusal goes to the log with what was wrong.
 
+import { badRoute } from "./portal-route.js";
+
 const MAX_KEY = 256;
 /** 64 KiB per user and device: keys and values as UTF-8 (the Free plan's `ui_storage_per_device`). */
 export const STORAGE_MAX = 64 * 1024;
@@ -50,6 +52,7 @@ function shape(m, keys) {
  *   store: { get(k: string): string | undefined, set(k: string, v: string): void, delete(k: string): void, keys(): string[] },
  *   log: (text: string, refused: boolean) => void,
  *   closed?: (code: number) => void,
+ *   routes?: { open(post: (m: unknown) => void): void, receive(m: any): void },
  *   link?: (url: string, answer: (open: boolean) => void) => void,
  *   active?: () => boolean | undefined,
  *   now?: () => number,
@@ -60,12 +63,14 @@ export function createPortal(o) {
   const Channel = o.MessageChannel ?? globalThis.MessageChannel;
   const now = o.now ?? Date.now;
   const active = o.active ?? (() => globalThis.navigator?.userActivation?.isActive);
-  let given = false;
   // the link's confirmation: one at a time, and the pause after the user's answer
   let asking = false;
   let answeredAt = -Infinity;
   /** @type {MessagePort | null} */
   let held = null;
+  /** Whether the person sees the frame, once someone said it: a host that never hides says nothing (§13r). */
+  let shown;
+  const tellVisible = () => held.postMessage({ type: "devui:visible", v: 1, visible: shown });
 
   function refuse(text) {
     o.log(text, true);
@@ -156,6 +161,14 @@ export function createPortal(o) {
       o.log("a moldura avisou: a presença do dispositivo mudou (o portal lê o estado de novo na hora)", false);
       return;
     }
+    if (m.type === "devui:route") {
+      const bad = badRoute(m);
+      if (bad) return refuse(`devui:route fora da forma (${bad}): ignorado (§12.1)`);
+      if (!o.routes) return o.log(`devui:route ${m.route}: esta página não guarda histórico; ignorado`, false);
+      o.log(`devui:route ${m.mode} ${m.route}${m.title ? ` · ${m.title}` : ""}${m.icon ? ` · ${m.icon}` : ""} (n ${m.n})`, false);
+      o.routes.receive(m);
+      return;
+    }
     if (m.type === "devui:link") {
       const bad = shape(m, ["type", "v", "url"]) ?? (m.v === 1 ? null : `v = ${JSON.stringify(m.v)}, não 1`) ?? badLink(m.url, o.labelOrigin);
       if (bad) return refuse(`devui:link fora da forma ou da regra (${bad}): descartado, nada na tela (§12.1)`);
@@ -173,13 +186,12 @@ export function createPortal(o) {
       });
       return;
     }
-    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:presence, devui:link): sem resposta`);
+    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:presence, devui:route, devui:link): sem resposta`);
   }
 
   return {
     /** A new load of the frame: the next hello gets a new port. */
     reset() {
-      given = false;
       held?.close();
       held = null;
     },
@@ -190,6 +202,12 @@ export function createPortal(o) {
       held.postMessage({ type: "devui:user", locale: p.locale ?? null, theme: p.theme ?? null, time_zone: p.time_zone ?? null });
       o.log(`devui:user entregue à moldura: ${p.locale} · ${p.theme} · ${p.time_zone}`, false);
       return true;
+    },
+    /** The frame out of sight, or in sight again (§13r): `devui:visible` through its port now, and at each hello. */
+    visible(on) {
+      shown = on;
+      if (held) tellVisible();
+      o.log(`devui:visible: a interface está ${on ? "à vista" : "escondida"}`, false);
     },
     /** A `message` event of the portal's window; `frame` is the iframe's window. */
     onMessage(ev, frame) {
@@ -203,14 +221,17 @@ export function createPortal(o) {
       }
       const bad = shape(m, ["type", "v"]) ?? (m.v === 1 ? null : `v = ${JSON.stringify(m.v)}, não 1`);
       if (bad) return refuse(`devui:hello fora da forma (${bad}): sem porta (§12.1)`);
-      if (given) return;
-      given = true;
+      // a hello again (the page reloaded itself, or connected again): a new port, the old one closed, as the portal
+      held?.close();
       const ch = new Channel();
       held = ch.port1;
       ch.port1.addEventListener("message", (e) => onPort(ch.port1, e));
       ch.port1.start();
       frame.postMessage({ type: "devui:port" }, ev.origin === "null" ? "*" : o.labelOrigin, [ch.port2]);
       o.log("devui:hello: porta entregue à moldura", false);
+      // the announcement: this host keeps the page's route (the vault mode, not simulated, says it after devui:user)
+      o.routes?.open((r) => ch.port1.postMessage(r));
+      if (shown !== undefined) tellVisible();
     },
   };
 }

@@ -72,6 +72,21 @@ through the frame's port, as the portal does, and the page's `s.on('user')` fire
 brings them too. The values are not checked here, so a time zone out of shape (`"Nowhere/Land"`) shows the lib keeping
 the one before. From the module, `sim.setUser({ time_zone: "Asia/Tokyo" })` does the same (`sim.user` reads them).
 
+## The page's route
+
+A page that uses `route` (`tf.route?.go('cameras/3')`) gets the browser's back, forward and reload: the simulator's
+portal keeps its route in the address, there with a `/` in front (`http://127.0.0.1:8787/#r=/cameras/3`), and the log
+shows each `devui:route`. As in the cloud, a `push` with no gesture of the user, right after a back or past 10 in 10 s
+becomes a `replace`, and the log says so.
+
+## The page out of sight
+
+The app may keep a page loaded and out of sight, and says so with `devui:visible`; the library gives it in `visible`
+(`tf.visible?.current`, `tf.visible?.on(fn)`). Uncheck "a pessoa vê a interface" in the panel to hide it, and check it to
+show it. The frame only gets dim, so you can see that the video and the animations pause. Until the first use of the
+box the simulator says nothing, as the portal; from then on it says it at each change and at each load of the frame, as
+the app.
+
 ## As in the cloud
 
 - The bundle runs in an opaque origin (CSP `sandbox` without `allow-same-origin`): cookies, `localStorage`,

@@ -116,6 +116,61 @@ bomba?.on('message', (m) => mostrar(m));
 await bomba?.send({ liga: true });
 ```
 
+The page's own route (`route`; proposal of 25/12/2026, spec §12.1): which screen of the UI is open, so the browser's
+and the phone's back, the reload and a copied address work inside it. The host (the portal's page, the app) owns the
+history; the page says where it went and hears where to go, and nothing reloads it.
+
+```js
+import * as tf from '/_devui/v1.js'; // never `import { route }`: it stops the whole page where the lib is older
+
+mostrarTela(tf.route?.current ?? '');                     // before connect(); '' is the first screen
+tf.route?.on(mostrarTela);                                // each change: go()'s own, and the user's back and forward
+tf.route?.go('cameras/3', { title: 'Câmera 3', icon: 'icones/camera.png' }); // a new step ("push")
+tf.route?.go('alarmes', { mode: 'back' });                // back to it, or "replace" when it is not behind
+```
+
+In the page's code a route has no `/` in front (`cameras/3`), and `''` is the first screen: the cloud and `devui pack`
+refuse a bundle whose code has a quoted absolute path, and `go('/…')` or `current === '/…'` would be one. `go()` takes one
+slash in front too, and it means the same (for a route put together at run time); `current` and `on()` never have it. On
+the port (`devui:route`), in the frame's fragment (`route=`) and in the portal's address (`#r=/cameras/3`) the same route
+has the slash.
+
+A route has up to 255 characters of ASCII, with no `& # ? \`, quotes, `<`, `>` or space (each part through
+`encodeURIComponent`; `go()` itself turns the `'` it leaves into `%27`); `go()` throws `INVALID` for one out of that. `title`
+(up to 60 characters) and `icon` (the exact name of a PNG of the bundle) are for the app's shortcut; one out of shape is
+none. **A route only shows a screen: it never acts on the device**, since someone else's link may open it, and it carries
+no secret. A page that uses it makes no history of its own (`location.hash =`, `pushState`). With a host that keeps no
+history (one of before, the board's own page) the route lives in the page's memory.
+
+On the port, `devui:route` goes both ways (`src/route.ts`): the host's first one, after the port (in the vault mode, after
+`devui:vault` and `devui:user`), says it keeps a history; before it the lib posts nothing, and what the page did
+meanwhile goes as one `replace` (only a name for the screen gives way to the route the host announces).
+`sim/portal-route.js` is the host's side in a browser, which the simulator uses, and
+`test/route.test.ts` runs the two against each other in random orders.
+
+Whether the person sees the page (`visible`; proposal of 26/12/2026, spec §13r): the app may load a favorite's UI before
+the tap and keep it alive, out of sight, and the browser does not know it (`document.hidden` stays `false`).
+`visible.current` is `false` when the host said the page is out of sight or `document.hidden` is `true`, and
+`visible.on(fn)` calls `fn` with the new value at each change and gives back what turns it off.
+
+```js
+import * as tf from '/_devui/v1.js'; // never `import { visible }`: it stops the whole page where the lib is older
+
+const mostrar = (visivel) => (visivel ? video.play() : video.pause());
+mostrar(tf.visible?.current ?? true);
+tf.visible?.on(mostrar);
+```
+
+Out of sight, the page goes on receiving the state and may ask for data, to be ready at the tap; it **pauses** video,
+audio, camera, a continuous animation and the repeated reading nobody sees, and takes them up again when shown. And
+**loading the page never acts on the device**: it may load with no tap at all.
+
+On the port it is `{"type":"devui:visible","v":1,"visible":true|false}`, from the host only (`src/visible.ts`). The host
+that hides pages sends it after each `devui:port` and at each change. A new port starts in sight until its host says
+otherwise, so a page never stays paused by the word of a port that is gone. With no message (the portal, the board's own
+page) it follows `document.hidden` alone, and with no `document` it is `true`. The channel stays open out of sight: the
+5 min that close it are of `document.hidden`.
+
 The npm package `@thingface/devui` carries the types of `api/v1.d.ts` only, with no code and no dependencies (`types/`):
 `npm run types`, after the build, makes it in `dist/types`, checks it with `npm pack --dry-run` and installs its tarball
 in an empty project, where a page is checked against it. It is not published from here.

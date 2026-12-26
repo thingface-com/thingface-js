@@ -294,3 +294,34 @@ src/v1.ts :: post({ type: "devui:presence" }); ==> post({ type: "devui:presence"
 src/v1.ts :: { ...opts, onPresence, getToken: fresh, ==> { ...opts, getToken: fresh,
 src/v1.ts :: heldPort?.postMessage(m); ==> if (!heldPort?.vault) heldPort?.postMessage(m);
 src/v1.ts :: // the port is gone: nothing to tell ==> throw new Error();
+
+# The page's route (src/route.ts, proposal of 25/12/2026), by test/route.test.ts.
+src/route.ts :: untold || wait > seen ==> untold
+src/route.ts :: untold > 1 || went > seen ==> true
+src/route.ts :: untold > 1 || went > seen ==> untold > 1
+src/route.ts :: || m.route === now) ==> )
+src/route.ts :: if (moved) went = n; ==> /* */
+src/route.ts :: if (opens) n = Math.max(n, seen); ==> /* */
+src/route.ts :: if (now !== to) return; ==> /* */
+src/route.ts :: p !== port || ==> /* */
+src/route.ts :: && last.mode !== "back" ==> /* */
+src/route.ts :: if (opens) tell("replace", moved); ==> tell("replace", moved);
+src/route.ts :: if (!moved) mode = "replace"; ==> /* */
+src/route.ts :: return now.slice(1); ==> return now;
+src/route.ts :: call(fn, to.slice(1)); ==> call(fn, to);
+src/route.ts :: (to.startsWith("/") ? "" : "/") + ==> "/" +
+src/route.ts :: (to.startsWith("/") ? "" : "/") + ==> /* */
+src/v1.ts :: if (p) routePort(p); ==> /* */
+
+# Whether the person sees the page (src/visible.ts, proposal of 26/12/2026), by test/visible.test.ts.
+src/visible.ts :: shown && !doc?.hidden ==> shown
+src/visible.ts :: shown && !doc?.hidden ==> !doc?.hidden
+src/visible.ts :: if (told === now()) return; ==> /* */
+src/visible.ts :: doc?.addEventListener("visibilitychange", check); ==> /* */
+src/visible.ts :: shown = true; // nothing ==> // nothing
+src/visible.ts :: p !== port || ==> /* */
+src/visible.ts :: || m.v !== 1 ==> /* */
+src/visible.ts :: || typeof m.visible !== "boolean" ==> /* */
+src/visible.ts :: || Object.keys(m).length !== 3 ==> /* */
+src/visible.ts :: call(fn, told) ==> fn(told)
+src/v1.ts :: if (p) visiblePort(p); ==> /* */

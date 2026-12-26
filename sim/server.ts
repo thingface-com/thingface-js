@@ -491,7 +491,7 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
       return sendText(res, 200, TYPES[".html"] as string, html);
     }
     if (path === "/favicon.ico") return void res.writeHead(204).end();
-    if (path === "/portal.js" || path === "/portal-core.js") return sendText(res, 200, TYPES[".js"] as string, readFileSync(join(here, path.slice(1))));
+    if (path === "/portal.js" || path === "/portal-core.js" || path === "/portal-route.js") return sendText(res, 200, TYPES[".js"] as string, readFileSync(join(here, path.slice(1))));
     if (path === "/_sim/token" && req.method === "POST") {
       const rec = issueToken();
       return json(res, 200, { token: rec.token, ...prefs });

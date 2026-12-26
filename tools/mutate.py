@@ -35,7 +35,8 @@ def load():
 
 
 TEST_CMD = ["node", "--test", "--test-timeout=10000", "test/vectors.test.ts", "test/v1.test.ts", "test/f1.test.ts",
-            "test/connect.test.ts", "test/online.test.ts", "test/prazo.test.ts", "test/vault-lib.test.ts"]
+            "test/connect.test.ts", "test/online.test.ts", "test/prazo.test.ts", "test/vault-lib.test.ts", "test/route.test.ts",
+            "test/visible.test.ts"]
 # How often a run checks that its copy is still there.
 POLL_S = 1
 

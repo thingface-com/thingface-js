@@ -4,6 +4,17 @@ export declare const STORAGE_MAX: number;
 export declare const MAX_LINK: number;
 export declare const LINK_PAUSE_MS: number;
 
+/** A `devui:route` of the frame, checked by badRoute(). */
+export interface RouteMessage {
+  type: "devui:route";
+  v: 1;
+  n: number;
+  route: string;
+  mode: "push" | "replace" | "back";
+  title: string | null;
+  icon: string | null;
+}
+
 export interface PortalStore {
   get(k: string): string | undefined;
   set(k: string, v: string): void;
@@ -17,6 +28,8 @@ export interface PortalOptions {
   store: PortalStore;
   log: (text: string, refused: boolean) => void;
   closed?: (code: number) => void;
+  /** Who keeps the page's route (portal-route.js); without it, a host of before `devui:route`. */
+  routes?: { open(post: (m: unknown) => void): void; receive(m: RouteMessage): void };
   /** A devui:link the user must confirm (Q8): `answer(open)` once they choose; one at a time. */
   link?: (url: string, answer: (open: boolean) => void) => void;
   /** The user's transient activation (default `navigator.userActivation.isActive`); undefined = not known. */
@@ -33,6 +46,8 @@ export interface Portal {
   reset(): void;
   /** `devui:user` to the frame through its port (T22.4); false when the frame has no port yet. */
   user(p: { locale?: string; theme?: string; time_zone?: string }): boolean;
+  /** `devui:visible` to the frame (§13r), now and at each hello from then on. */
+  visible(on: boolean): void;
   onMessage(ev: { source: unknown; origin: string; data: unknown }, frame: FrameWindow | null): void;
 }
 

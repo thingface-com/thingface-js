@@ -10,6 +10,7 @@
   body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 420px; background: var(--bg); color: var(--fg);
     font: 14px/1.4 system-ui, sans-serif; }
   #moldura { width: 100%; height: 100%; border: 0; background: #fff; }
+  #moldura.escondida { opacity: .35; }
   aside { border-left: 1px solid var(--line); background: var(--pane); display: flex; flex-direction: column; min-height: 0; }
   section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   h1 { font-size: 15px; margin: 0 0 6px; }
@@ -47,6 +48,7 @@
       <button id="alternar">derrubar o dispositivo</button>
       <button id="queda" title="corta as conexões das abas sem fechamento (1006)">queda da nuvem</button>
       <button id="recarregar">recarregar a moldura</button>
+      <label title="como o aplicativo com a tela carregada antes do toque (devui:visible)"><input type="checkbox" id="avista" checked autocomplete="off"> a pessoa vê a interface</label>
     </div>
     <div class="linha" style="margin-top:6px">
       <label>papel <select id="papel"><option>owner</option><option>operator</option><option>reader</option></select></label>

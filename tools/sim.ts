@@ -54,14 +54,14 @@ const r = buildSync({
 });
 if (r.errors.length > 0) problems.push("esbuild: o cli.js não saiu");
 cpSync(join(root, "dist", "v1.js"), join(out, "v1.js"));
-for (const f of ["package.json", "README.md", "portal.html", "portal.js", "portal-core.js"]) cpSync(join(root, "sim", f), join(out, f));
+for (const f of ["package.json", "README.md", "portal.html", "portal.js", "portal-core.js", "portal-route.js"]) cpSync(join(root, "sim", f), join(out, f));
 cpSync(join(root, "sim", "example"), join(out, "example"), { recursive: true });
 cpSync(join(root, "sim", "lib"), join(out, "lib"), { recursive: true });
 const LIB = readdirSync(join(out, "lib")).flatMap((v) => readdirSync(join(out, "lib", v)).map((f) => `lib/${v}/${f}`));
 cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
 cpSync(join(root, "NOTICE"), join(out, "NOTICE"));
 const FILES = ["LICENSE", "NOTICE", "README.md", "cli.js", "example/app.js", "example/device.mjs", "example/index.html", ...LIB, "package.json",
-  "portal-core.js", "portal.html", "portal.js", "v1.js"].sort();
+  "portal-core.js", "portal-route.js", "portal.html", "portal.js", "v1.js"].sort();
 
 // 2. what npm would publish
 const dry = run(["pack", "--dry-run", "--json", "--ignore-scripts"], out);
