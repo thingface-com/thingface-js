@@ -35,6 +35,11 @@ export const isRoute = (r) => typeof r === "string" && r.length <= 256 && ROUTE.
 export const titleOf = (t) => (typeof t === "string" && t.trim() !== "" && t.length <= 60 && !BAD_TITLE.test(t) ? t : null);
 export const iconOf = (i) => (typeof i === "string" && i.length <= 100 && ICON.test(i) ? i : null);
 
+/** The number an entry gets when nothing says what is right behind it: far from every other's, of this load and of the ones
+ * before it, whose entries may still be in the history. The entries that follow count from it. */
+let base = 0;
+const newBase = () => (base = Math.max(base + 1_000, Date.now() * 1_000));
+
 /** What is wrong with a devui:route of the frame, or null. A title or an icon out of shape is only none (§3.2). */
 export function badRoute(m) {
   const extra = Object.keys(m).filter((k) => !KEYS.includes(k));
@@ -112,7 +117,7 @@ export function createRouteHost(o = {}) {
 
   let at = read();
   if (at) learn(at);
-  else write((at = learn({ i: 0, route: fromUrl(), title: null, icon: null, trail: [] })), false);
+  else write((at = learn({ i: newBase(), route: fromUrl(), title: null, icon: null, trail: [] })), false);
 
   /** The current step: the one a history.go() is taking the page to, when there is one. */
   const step = () => travel?.m ?? at;

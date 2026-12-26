@@ -537,6 +537,8 @@ function fakeWindow(hash = "") {
       pop();
     },
     url: () => here().url,
+    /** Another page took the place of the entry: nothing of ours in it. */
+    lose: (url: string): void => void (entries[pos] = { state: null, url }),
     refuse: (on: boolean) => void (refusing = on),
     /** Every entry's route, the current one with a star. */
     all: () => entries.map((e, i) => (i === pos ? "*" : "") + routeOf(e)).join(" "),
@@ -791,6 +793,25 @@ test("host: o back acha a rota depois do F5, também a que mudou atrás de um pa
   user(2);
   say("back", "/nunca");
   assert.deepEqual([b.travels, b.at(), b.room()], [[], "/nunca", [3, 0]], "not in the history: the current step becomes it");
+  host.close();
+});
+
+test("host: a entrada sem estado de outra carga não empresta o número às de antes, que guardam a trilha delas", () => {
+  const b = fakeWindow();
+  const first = hostOn(b, { url: true });
+  first.say("push", "/a");
+  first.say("push", "/b");
+  first.host.close();
+  b.lose("/d#r=/b");
+  const { host, say } = hostOn(b, { url: true });
+  assert.equal(host.current().route, "/b");
+  say("push", "/c");
+  b.user(-2);
+  assert.equal(host.current().route, "/a");
+  say("back", "/");
+  assert.deepEqual(b.travels, [-1], "a inicial está logo atrás: volta a ela, e não a escreve por cima");
+  b.land();
+  assert.deepEqual([b.at(), b.room()], ["/", [0, 3]]);
   host.close();
 });
 
