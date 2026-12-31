@@ -167,7 +167,7 @@ device.on("phone", ({ kind, ref, at, user }) => {
 
 - **`notify()`** gives `ok`, `offline`, `not_supported` (the product does not declare it, or it is suspended) or `over_quota`. `ok` says that
   it was sent, not that somebody got it: with the feature still in `ask` it is lost, and the log says so. The panel shows each one
-  with the screen it opens (the option `route`, with the slash in front, as on the board); a new one takes the place of the
+  with the screen it opens (the option `route`, with the slash in front or without it, as on the board); a new one takes the place of the
   last of the same `kind`.
 - **The limits** are the cloud's: 5 notices at once, 10 an hour and 50 a day; 3 alerts an hour and 10 a day. The first one above
   them is lost, in red in the log (4429), and the next ones give `over_quota` until the wait ends.

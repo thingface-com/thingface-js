@@ -9,6 +9,13 @@ import type { PhoneAlarm } from "../src/v1.ts";
 import { FEATURES, STATES, type PhoneFeature, type PhoneFeatures } from "./portal-phone.js";
 import { isRoute } from "./portal-route.js";
 
+/** A route as the firmware may write it, with the slash in front or without it (devui_route_app_ok, SDK 1.35.0), as the wire
+ * has it; null when out of the rules. */
+function boardRoute(r: unknown): string | null {
+  const s = typeof r === "string" ? (r.startsWith("/") ? r : `/${r}`) : null;
+  return isRoute(s) ? s : null;
+}
+
 export type Role = "owner" | "operator" | "reader";
 
 /** What happened on the person's phone (PHONE_EVENT, §4), as the SDK tells the firmware. */
@@ -175,12 +182,13 @@ export class CloudPhone {
     return true;
   }
 
-  notify(text: string, { kind = 0, level = "notice", route }: NotifyOptions = {}): NotifyResult {
+  notify(text: string, { kind = 0, level = "notice", route: asked }: NotifyOptions = {}): NotifyResult {
+    const route = asked === undefined ? undefined : boardRoute(asked);
     const size = typeof text === "string" ? new TextEncoder().encode(text).length : 0;
     if (size < 1 || size > 120 || BAD_TEXT.test(text)) throw new RangeError("devui-sim: notify: o texto tem de 1 a 120 bytes, sem caractere de controle nem de direção");
     if (!Number.isInteger(kind) || kind < 0 || kind > 255) throw new RangeError("devui-sim: notify: kind vai de 0 a 255");
     if (level !== "notice" && level !== "alert") throw new RangeError('devui-sim: notify: level é "notice" ou "alert"');
-    if (route !== undefined && !isRoute(route)) throw new RangeError(`devui-sim: notify: rota fora da forma: ${JSON.stringify(route)} (começa com "/", como "/cameras/3")`);
+    if (route === null) throw new RangeError(`devui-sim: notify: rota fora da forma: ${JSON.stringify(asked)} (é uma tela da interface, como "/cameras/3")`);
     const what = `${NAMES[level]} do tipo ${kind}`;
     if (!this.#o.online()) {
       this.#o.log("info", `${what}: o dispositivo está offline, nada sai dele`);
@@ -233,7 +241,7 @@ export class CloudPhone {
       const bad = (where: string, why: string): Error => new RangeError(`devui-sim: alarms.set: ${where}: ${why}`);
       const alarms = checkAlarms(list, bad) as SimAlarm["alarm"][];
       list.forEach((a, i) => {
-        if (a.route !== undefined && !isRoute(a.route)) throw bad(`alarms[${i}].route`, 'na placa ela começa com "/", como "/remedios"');
+        if (a.route !== undefined && boardRoute(a.route) === null) throw bad(`alarms[${i}].route`, 'é uma tela da interface, como "/remedios"');
       });
       if (!this.#o.online()) return this.#result("offline");
       if (tag && tag === this.#tag && alarms.length === this.#board.length) {

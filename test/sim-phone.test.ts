@@ -327,7 +327,7 @@ test("celular falso: o aviso e o alerta da placa aparecem, e o novo toma o lugar
   const { c, g, log } = cloud({ notice: "granted", alert: "ask", alarm: "suspended" });
   assert.equal(c.notify("Portão aberto"), "ok");
   assert.equal(c.notify("Falta de energia", { kind: 7, route: "/energia" }), "ok");
-  assert.equal(c.notify("Portão aberto há 10 min", { route: "/portao" }), "ok");
+  assert.equal(c.notify("Portão aberto há 10 min", { route: "portao" }), "ok", "without the slash, as the board takes it");
   assert.deepEqual(c.notices.map((n) => [n.level, n.kind, n.text, n.route]), [["notice", 0, "Portão aberto há 10 min", "/portao"], ["notice", 7, "Falta de energia", "/energia"]]);
   assert.equal(c.notify("Fogo", { level: "alert" }), "ok");
   assert.equal(c.notices.length, 2, "nobody permitted the alert");
@@ -343,7 +343,7 @@ test("celular falso: o aviso e o alerta da placa aparecem, e o novo toma o lugar
   assert.equal(c.notify("x"), "not_supported");
   g.online = false;
   assert.equal(c.notify("x", { level: "alert" }), "offline");
-  for (const bad of [["", {}], ["é".repeat(61), {}], ["a\nb", {}], ["a\u202eb", {}], [7, {}], ["x", { kind: 256 }], ["x", { kind: -1 }], ["x", { kind: 1.5 }], ["x", { level: "loud" }], ["x", { route: "porta" }], ["x", { route: "//x" }]] as const) {
+  for (const bad of [["", {}], ["é".repeat(61), {}], ["a\nb", {}], ["a\u202eb", {}], [7, {}], ["x", { kind: 256 }], ["x", { kind: -1 }], ["x", { kind: 1.5 }], ["x", { level: "loud" }], ["x", { route: "porta aberta" }], ["x", { route: "d'agua" }], ["x", { route: "//x" }]] as const) {
     assert.throws(() => c.notify(bad[0] as string, bad[1] as never), RangeError, JSON.stringify(bad));
   }
 });
@@ -393,7 +393,7 @@ test("celular falso: os limites do aviso e do alerta: a rajada, a hora, o dia, e
 
 test("celular falso: a lista de alarmes da placa: inteira, com versão e tag, guardada sem permissão, até 60 por hora", () => {
   const { c, g } = cloud({ alarm: "ask" });
-  const list = [{ id: "a", text: "Remédio", time: "08:00", days: [1, 2] }, { id: "b", text: "Consulta", at: 1_800_000_000, route: "/consulta" }];
+  const list = [{ id: "a", text: "Remédio", time: "08:00", days: [1, 2] }, { id: "b", text: "Consulta", at: 1_800_000_000, route: "consulta" }];
   const ids = () => c.alarms.map((a) => `${a.source}:${a.alarm.id}:${a.state}`);
   assert.deepEqual(c.device.get(), { status: "ok", sent: false, version: 0, n: 0, tag: "", phones: 0 });
   assert.deepEqual(c.device.set(list, { tag: "v1" }), { status: "ok", sent: true, version: 1, n: 2, tag: "v1", phones: 0 });
@@ -405,7 +405,7 @@ test("celular falso: a lista de alarmes da placa: inteira, com versão e tag, gu
   c.alarm("ring", "a");
   assert.deepEqual(c.device.set([list[0] as never]), { status: "ok", sent: true, version: 2, n: 1, tag: "", phones: 1 });
   assert.deepEqual(ids(), ["ui:u:waiting", "device:a:ringing"], "the same id is the same alarm, and goes on");
-  for (const [bad, why] of [[[{ ...list[0], id: "A" }], /alarms\[0\]\.id/], [[list[1], { ...list[0], days: [8] }], /alarms\[1\]\.days/], [[{ ...list[1], route: "consulta" }], /alarms\[0\]\.route/]] as const) {
+  for (const [bad, why] of [[[{ ...list[0], id: "A" }], /alarms\[0\]\.id/], [[list[1], { ...list[0], days: [8] }], /alarms\[1\]\.days/], [[{ ...list[1], route: "//consulta" }], /alarms\[0\]\.route/], [[{ ...list[1], route: "d'agua" }], /alarms\[0\]\.route/]] as const) {
     assert.throws(() => c.device.set(bad as never), (e) => e instanceof RangeError && why.test(e.message));
   }
   assert.throws(() => c.device.set([], { tag: "v 1" }), /tag/);
