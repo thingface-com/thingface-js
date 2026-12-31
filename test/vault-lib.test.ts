@@ -10,7 +10,12 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { connect, type ConnectOptions, type Device, type PortalMessage, type PortLike, type WindowLike } from "../src/v1.ts";
 import { generateKey, VaultTunnel, type VaultFailure } from "../src/vault.ts";
-import { Placa, Relay, fr, until, WELCOME } from "./vault-fake.ts";
+import { open } from "../src/thing.ts";
+import type { Schema } from "../src/schema.ts";
+import { Publisher } from "../sim/contract.ts";
+import { Board } from "../sim/schema.ts";
+import { CASA } from "./canon.ts";
+import { Placa, Relay, fr, tl, until, WELCOME } from "./vault-fake.ts";
 
 const PORTAL = "https://app.thingface.test";
 
@@ -36,7 +41,7 @@ class Porta implements PortLike {
 }
 
 /** The portal of the vault mode around a page: the env, the hello, the port with `devui:vault` first, the tunnel. */
-async function portal(o: { vault?: boolean; boardPsk?: Buffer; user?: Record<string, unknown> } = {}) {
+async function portal(o: { vault?: boolean; boardPsk?: Buffer; user?: Record<string, unknown>; role?: number } = {}) {
   const psk = randomBytes(32);
   const placa = new Placa(o.boardPsk ?? psk);
   const relays: Relay[] = [];
@@ -54,10 +59,10 @@ async function portal(o: { vault?: boolean; boardPsk?: Buffer; user?: Record<str
     user: await generateKey("webcrypto"),
     dial: async () => {
       const r = new Relay(placa);
-      r.echo = true;
+      r.echo = o.role === undefined;
       relays.push(r);
       // the relay's first frame, once open: the WELCOME with the device online
-      setTimeout(() => r.push(fr(0x70, 0, r.id++, WELCOME(1))), 1);
+      setTimeout(() => r.push(fr(0x70, 0, r.id++, o.role === undefined ? WELCOME(1) : Buffer.concat([tl(0x60, Buffer.from([o.role])), WELCOME(1).subarray(4)]))), 1);
       return r;
     },
     toLib: (m) => p2.postMessage(m),
@@ -270,3 +275,60 @@ test("modo cofre: o devui:user pela porta do cofre preenche s.user e chama on('u
   // the channel still runs by the port, with no token after the vault
   assert.equal(p.doPortal.filter((m) => (m as { type: string }).type === "devui:token").length, 1);
 });
+
+// The hub's proposal 2026-12-30-aba-testar.md, §1, item 3: who may not send the 0xDF (a reader) asks the relay for the whole
+// state (WANT_STATE), and the relay of the vault mode has none. The board here is the simulator's, with a schema of format 2.
+for (const [quem, role] of [["o leitor", 3], ["o dono (o controle: pede à placa, com o 0xDF)", 1]] as const) {
+  test(`modo cofre: ${quem} que perde uma mensagem do estado volta a tê-lo, sem esperar o próximo completo da placa`, async (t) => {
+    const p = await portal({ role });
+    let perde = false;
+    const board = new Board(CASA, undefined, {
+      publisher: (c, v) =>
+        new Publisher(c, v, (b, whole) => {
+          if (!p.placa.keys) return false;
+          const env = p.placa.say(b, whole ? 0x10 : 0); // sealed: its nonce is spent, lost or not
+          const r = p.relays.at(-1) as Relay;
+          if (!perde) r.push(fr(0x20, 0x08, r.id++, env));
+          perde = false;
+          return true;
+        }),
+      emit: () => {},
+      log: () => {},
+    });
+    const muda = (x: number) => {
+      (board.state as { temperatura: number }).temperatura = x;
+      board.loop();
+    };
+    muda(20);
+    const completo = () => {
+      board.loop();
+      board.publisher?.whole();
+    };
+    p.placa.opened = completo;
+    const thing = await connect<{ state: { temperatura: number | null }; tf: Device }>(CASA as Schema & { __thing?: never }, { ...p.opts, thingModule: async () => ({ open }) } as never);
+    const ouvir = setInterval(() => p.placa.heard.splice(0).some((h) => Buffer.from(h.data)[0] === 0xef) && completo(), 5); // 0xDF, as UTF-8 reads it
+    t.after(() => {
+      clearInterval(ouvir);
+      board.stop();
+      thing.tf.close();
+      p.tunnel.close();
+    });
+    const leu = () => thing.state.temperatura;
+    await until(() => leu() === 20, "o primeiro completo");
+    await new Promise((r) => setTimeout(r, 1100));
+    muda(21);
+    await until(() => leu() === 21, "uma mudança");
+    await new Promise((r) => setTimeout(r, 1100));
+    perde = true;
+    muda(22);
+    await new Promise((r) => setTimeout(r, 1100));
+    assert.equal(perde, false, "a mudança saiu, e se perdeu");
+    muda(23);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(leu(), 21, "a que veio depois não serve sem a perdida");
+    for (let i = 0; i < 100 && leu() !== 23; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(leu(), 23);
+    assert.equal(p.relays.length, 1, "no mesmo canal");
+    assert.equal(p.relays[0]?.frames().filter((f) => f.type === 0x76).length, 0, "a nuvem não fica sabendo que faltou uma");
+  });
+}

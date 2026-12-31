@@ -6,25 +6,13 @@
  * app's WELCOME (`device` 0, with APP_DEVICES) names the devices open, 1 to N, and only those carry frames after it.
  */
 
+import * as F from "./flags.ts";
+import * as T from "./frames.ts";
 import { decodeHeader, parseTlvs, type Header, type Tlv } from "./protocol.ts";
 
-/** Frame types of the browser leg (§5, §12.1). The device leg's own types are unknown here, and ignored (P7). */
-export const T = {
-  DATA: 0x20,
-  ACK: 0x21,
-  /** The direct channel's negotiation (§13p): whole on this leg, whatever its size. */
-  RTC: 0x2c,
-  GOAWAY: 0x51,
-  WELCOME: 0x70,
-  EVENT: 0x71,
-  TOKEN: 0x72,
-  PING: 0x73,
-  PONG: 0x74,
-  ERROR: 0x7f,
-} as const;
-
-/** Flags (§3.1). E2E is reserved (D21) and refused; STATE comes from the device (D20, P41). */
-export const F = { MORE: 0x01, ACK_REQ: 0x02, TEXT: 0x04, E2E: 0x08, STATE: 0x10, REQUEST: 0x20, REPLY: 0x40 } as const;
+export { F, T };
+/** The types known here. */
+const KNOWN: number[] = [T.DATA, T.ACK, T.RTC, T.GOAWAY, T.WELCOME, T.EVENT, T.TOKEN, T.PING, T.PONG, T.ERROR];
 const DEFINED = 0x7f;
 /** What may come from the relay in a DATA. */
 const FROM_RELAY = F.MORE | F.TEXT | F.STATE | F.REPLY;
@@ -131,7 +119,7 @@ export class WebReceiver {
     const h = fr.header;
     const bad = (code: number): Outcome => ({ kind: "error", header: h, code });
     if (buf.length > this.maxFrame) return bad(4413);
-    if (!Object.values(T).includes(h.type as never)) return { kind: "ignore" };
+    if (!KNOWN.includes(h.type)) return { kind: "ignore" };
     if (h.type === T.TOKEN || h.type === T.PING) return bad(4400); // the tab's, never the relay's
     // a device's page: `device` 0 only; an app's: a device open, or 0 for what is not a DATA (§13d)
     if (h.session !== 0 ? !this.devices?.has(h.session) : this.devices && h.type === T.DATA) return bad(4400);

@@ -8,6 +8,7 @@
  * says nothing never hides, and a page left paused for good is worse than one that runs until the message, which comes
  * right behind the port.
  */
+import { hear, onOf } from "./hear.ts";
 import type { DocLike, PortLike, Visible } from "./v1.ts";
 
 /** The page's `visible`, and what gives it the host's port, before the port starts. No `doc` (Node, a worker): only the
@@ -31,18 +32,14 @@ export function createVisible(doc: DocLike | undefined, call: (fn: (visible: boo
       get current() {
         return now();
       },
-      on(fn) {
-        fns.add(fn);
-        return () => void fns.delete(fn);
-      },
+      on: onOf(fns),
     },
     (p) => {
       port = p;
       shown = true; // nothing said yet by this host
       check();
-      p.addEventListener("message", ({ data }) => {
-        const m = data as { type?: unknown; v?: unknown; visible?: unknown } | null;
-        if (p !== port || typeof m !== "object" || m?.type !== "devui:visible" || m.v !== 1 || typeof m.visible !== "boolean" || Object.keys(m).length !== 3) return;
+      hear(p, "devui:visible", 3, (m) => {
+        if (p !== port || typeof m.visible !== "boolean") return;
         shown = m.visible;
         check();
       });

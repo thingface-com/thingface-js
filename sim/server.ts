@@ -21,10 +21,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Contract } from "../src/v1.ts";
+import type { Schema } from "../src/schema.ts";
+import { history, Publisher, type SimContract } from "./contract.ts";
+import { Board, demo, type SimThing } from "./schema.ts";
+import { CloudPhone, type DeviceAlarms, type NotifyOptions, type NotifyResult, type PhoneEvent, type Role, type SimAlarm, type SimNotice } from "./cloud-phone.ts";
+import type { PhoneFeature, PhoneFeatures } from "./portal-phone.js";
 import { errorFrame, F, frame, T, TabReceiver, TLV, tlvs, u16, u32, u64, u8, utf8 } from "./wire.ts";
 import { accept, refuseUpgrade, type WsConn } from "./ws.ts";
 
-export type Role = "owner" | "operator" | "reader";
+export type { AlarmsResult, DeviceAlarms, NotifyOptions, NotifyResult, PhoneEvent, Role, SimAlarm, SimNotice } from "./cloud-phone.ts";
 
 /** What the device's script gets with each message of a tab. */
 export interface DeviceMeta {
@@ -50,12 +56,28 @@ export interface SimDevice {
   readonly sessions: readonly number[];
   on(ev: "message", fn: (data: unknown, meta: DeviceMeta) => unknown): void;
   on(ev: "open" | "close", fn: (s: SessionInfo) => void): void;
+  /** What happened on the person's phone: an alarm of this device's list, an alert of it, a call for help (from the panel, or
+   * `sim.alarm()`, `sim.alert()` and `sim.sos()`). Offline, the device misses it. */
+  on(ev: "phone", fn: (e: PhoneEvent) => void): void;
   /** To every tab (broadcast), or to one `session`; `state: true` marks it as state (D20: `lastKnown`). An object
    * goes as JSON text, a string as text, an ArrayBuffer or Uint8Array as binary. Throws past MAX_TX_MSG. */
   send(data: unknown, opts?: { state?: boolean; session?: number }): void;
   /** The device's connection to the cloud: offline, the tabs see `offline` and their sends fail with OFFLINE. */
   setOnline(on: boolean, reason?: number): void;
+  /** A notice, or an alert, on the pretend phone (`devui_notify`), with the cloud's limits. Throws only for a text, a kind or a
+   * route out of the rules. */
+  notify(text: string, opts?: NotifyOptions): NotifyResult;
+  /** This device's list of alarms on the phones, apart from the page's. */
+  readonly alarms: DeviceAlarms;
   log(...args: unknown[]): void;
+  /** The firmware uses a binary contract (contrato-1.md, P95): `contract` is the module `devui contract gen` made for the
+   * page, and `publish(state)` of what it gives is the SDK's. `version`: the newest of the module by default. The screen
+   * goes by the contract's rates, and the samples of its history are kept in memory for the page's `history()`. */
+  contract(contract: Contract, opts?: { version?: number }): SimContract;
+  /** The firmware uses a schema (contrato-2.md): `schema` is the module `devui schema gen` made for the page (casa.js), and what
+   * comes is the program's `thing`, with the names of the firmware: `thing.state` (the variables), `thing.on`, `thing.ui` and
+   * `thing.done`. `version`: the newest of the module by default. */
+  thing(schema: object, opts?: { version?: number }): SimThing;
 }
 
 export type DeviceScript = (device: SimDevice) => void | Promise<void>;
@@ -65,6 +87,9 @@ export interface SimOptions {
   bundle: string;
   /** The device's script: a module path (its default export) or the function; none, an echo device. */
   device?: string | DeviceScript;
+  /** The module of a schema (casa.js), for a board with no script: it takes every change, answers ok to every action, and the
+   * numbers nobody sets go up and down. */
+  schema?: string;
   /** 8787 by default; 0 takes a free one. */
   port?: number;
   role?: Role;
@@ -76,6 +101,9 @@ export interface SimOptions {
   maxTxMsg?: number;
   /** How many tabs the device takes (§7.4 `MAX_SESSIONS`): 4. */
   sessions?: number;
+  /** The pretend phone's features, those the product would declare, and their states (`{ alarm: "ask" }`); none, no phone, as
+   * in the portal. */
+  phone?: PhoneFeatures;
   /** The frame reloads when the bundle changes (default true); false sends only the EVENT `update`. */
   reload?: boolean;
   /** No log on the console. */
@@ -119,6 +147,27 @@ export interface Simulator {
    * `POST /_sim/control {"op":"user","time_zone":"Europe/Lisbon"}`. Not checked: a value out of shape goes as it is, so
    * the page's lib can be seen keeping the one before. */
   setUser(p: Partial<UserPrefs>): void;
+  /** The pretend phone: the declared features and their states, the alarms of the page's list and of the device's, and the notices
+   * and alerts on its screen, the newest first. */
+  readonly phone: { readonly features: PhoneFeatures; readonly alarms: readonly SimAlarm[]; readonly notices: readonly SimNotice[] };
+  /** Changes them (only the ones given; null: no longer declared), as the person in the app's settings, or ThingFace
+   * (`suspended`). Without `alarm` granted, the phone loses its alarms. From the panel, or
+   * `POST /_sim/control {"op":"phone","features":{"alarm":"granted"}}`. */
+  setPhone(features: { [F in PhoneFeature]?: PhoneFeatures[F] | null }): void;
+  /** The alarm `id` rings, is stopped or snoozed for 10 min on the phone; the device's script hears it (`device.on("phone")`)
+   * when it is of the device's own list. `source` (`"ui"` or `"device"`) chooses when both lists have the id. Throws for one
+   * that is not there, and for a stop or a snooze of one that is not ringing. From the panel, or
+   * `POST /_sim/control {"op":"alarm","action":"ring","id":"…"}`. */
+  alarm(action: "ring" | "stop" | "snooze", id: string, source?: SimAlarm["source"]): void;
+  /** The person touches the notice of this `kind` (0 by default; the portal's page goes to its screen), or takes it away. Or
+   * `POST /_sim/control {"op":"notice","action":"open","kind":0}`. */
+  notice(action: "open" | "dismiss", kind?: number): void;
+  /** The person stops the alert of this `kind`, or opens its screen, which stops it too; the device's script hears it. Or
+   * `POST /_sim/control {"op":"alert","action":"stop","kind":0}`. */
+  alert(action: "stop" | "open", kind?: number): void;
+  /** Somebody calls for help in the app's screen, or ends the call; the device's script hears it. With `sos` granted only. Or
+   * `POST /_sim/control {"op":"sos","on":true}`. */
+  sos(on: boolean): void;
   close(): Promise<void>;
 }
 
@@ -194,7 +243,13 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
   const maxTxMsg = o.maxTxMsg ?? 65536;
   const maxSessions = o.sessions ?? 4;
   const reload = o.reload ?? true;
-  const lib = await libSource();
+  const lib = await libSource("v1");
+  const contractLib = await libSource("contract");
+  const thingLib = await libSource("thing");
+  const bindLib = await libSource("bind");
+  const phoneLib = await libSource("phone");
+  let publisher: Publisher | null = null;
+  let board: Board | null = null;
   const cred = `sim.${randomBytes(6).toString("hex")}`;
   const log: LogEntry[] = [];
   const logFns = new Set<(e: LogEntry) => void>();
@@ -211,7 +266,7 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
   let offReason: number | null = null;
   let lastState: { data: Uint8Array; flags: number; at: number } | null = null;
   let hash = bundleHash(bundle);
-  const handlers = { message: new Set<(d: unknown, m: DeviceMeta) => unknown>(), open: new Set<(s: SessionInfo) => void>(), close: new Set<(s: SessionInfo) => void>() };
+  const handlers = { message: new Set<(d: unknown, m: DeviceMeta) => unknown>(), open: new Set<(s: SessionInfo) => void>(), close: new Set<(s: SessionInfo) => void>(), phone: new Set<(e: PhoneEvent) => void>() };
 
   const say = (kind: LogEntry["kind"], text: string, code?: number): void => {
     const e: LogEntry = code === undefined ? { at: Date.now(), kind, text } : { at: Date.now(), kind, text, code };
@@ -229,7 +284,22 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
     const s = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const r of sse) r.write(s);
   };
-  const status = () => ({ online, role, user: prefs, tabs: [...tabs].map((t) => ({ session: t.session, role: t.user.role })), hash, maxFrame, maxMsg });
+  const status = () => ({ online, role, user: prefs, tabs: [...tabs].map((t) => ({ session: t.session, role: t.user.role })), hash, maxFrame, maxMsg, alarms: phone.alarms, notices: phone.notices, help: phone.help });
+  const phone = new CloudPhone({
+    log: (kind, text, code) => say(kind, text, code),
+    changed: () => push("status", status()),
+    online: () => online,
+    user: () => ({ id: sub, role }),
+    event: (e) => {
+      for (const fn of handlers.phone) {
+        try {
+          fn({ ...e });
+        } catch (x) {
+          say("info", `[dispositivo] erro no tratador de phone: ${String(x)}`);
+        }
+      }
+    },
+  });
 
   // The device, as its script sees it.
 
@@ -277,12 +347,35 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
       push("status", status());
       if (on) for (const t of openSessions()) emit("open", info(t));
     },
+    thing(schema, opts = {}) {
+      board?.stop();
+      const b: Board = (board = new Board(schema as Schema, opts.version, {
+        publisher: (c, version) => device.contract(c, { version }) as Publisher,
+        emit: (x) => {
+          if (online) device.send(x);
+        },
+        log: (text) => say("info", `[dispositivo] ${text}`),
+      }));
+      return b;
+    },
+    contract(contract, opts = {}) {
+      publisher?.stop();
+      const p = (publisher = new Publisher(contract, opts.version, (b, whole) => {
+        if (!online || (openSessions().length === 0 && !whole)) return false;
+        device.send(b, { state: whole });
+        return true;
+      }));
+      return p;
+    },
+    notify: (text, opts) => phone.notify(text, opts),
+    alarms: phone.device,
     log(...args) {
       say("info", `[dispositivo] ${args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")}`);
     },
   };
   const info = (t: Tab): SessionInfo => ({ session: t.session, user: { ...t.user } });
   const emit = (ev: "open" | "close", s: SessionInfo): void => {
+    if (ev === "open") publisher?.whole(); // someone opened the page
     for (const fn of handlers[ev]) {
       try {
         fn(s);
@@ -302,7 +395,7 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
   const welcome = (t: Tab): Uint8Array => {
     const parts: [number, Uint8Array][] = [
       [TLV.ROLE, u8(ROLE_CODE[t.user.role])],
-      [TLV.CAN_SEND, u8(t.user.role === "reader" ? 0 : 1)],
+      [TLV.CAN_SEND, u8(t.user.role === "reader" && !board?.readers ? 0 : 1)],
       [TLV.USER_PSEUDONYM, Buffer.from(t.user.id, "hex")],
       [TLV.PRESENCE, u8(online ? 1 : 0)],
       [TLV.SINCE_MS, u64(since)],
@@ -339,6 +432,10 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
       case "ping":
         t.ws.send(frame(T.PONG, 0, 0));
         return;
+      case "want":
+        if (publisher) say("in", `sessão ${t.session}: WANT_STATE, o estado completo do contrato`);
+        publisher?.whole();
+        return;
       case "token": {
         const rec = tokens.get(v.token);
         const why = !rec ? "token que o simulador não emitiu" : rec.revoked ? "token revogado" : Date.now() >= rec.exp ? "token vencido" :
@@ -367,6 +464,24 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
           return;
         }
         ack(t, v.id, 1);
+        if (publisher && v.flags === 0 && v.data.length === 1 && v.data[0] === 0xdf) {
+          say("info", "0xDF: a página pede o estado completo; o SDK atende, e o aplicativo não o vê (contrato-1.md §3)");
+          publisher.whole();
+          return;
+        }
+        if (board && t.user.role === "reader" && (text || !board.forReader(v.data))) {
+          t.ws.send(errorFrame(4405, v.id));
+          say("info", "DATA de leitor que não é uma action com role reader: 4405 (contrato-2.md §4.1)", 4405);
+          return;
+        }
+        if (board && !text) {
+          const answer = (b: Uint8Array): void => {
+            if (!request || !t.ws.open) return;
+            toTab(t, F.REPLY, b, v.id);
+            say("out", `resposta à sessão ${t.session}: resultado ${b[1]} (contrato-2.md §4.2)`);
+          };
+          if (board.take(v.data, t.user, answer)) return;
+        }
         const data = text ? parseText(v.data) : v.data.slice().buffer;
         let replied = false;
         const reply = (r: unknown): void => {
@@ -431,6 +546,16 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
 
   const label = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     if (path === "/_devui/v1.js") return sendText(res, 200, TYPES[".js"] as string, lib, LABEL_HDRS);
+    if (path === "/_devui/thing.js") return sendText(res, 200, TYPES[".js"] as string, thingLib, LABEL_HDRS);
+    if (path === "/_devui/bind.js") return sendText(res, 200, TYPES[".js"] as string, bindLib, LABEL_HDRS);
+    if (path === "/_devui/contract.js") return sendText(res, 200, TYPES[".js"] as string, contractLib, LABEL_HDRS);
+    if (path === "/_devui/phone.js") return sendText(res, 200, TYPES[".js"] as string, phoneLib, LABEL_HDRS);
+    // a version of the device's contract the page lacks
+    const asked = /^\/_devui\/contract\/([0-9a-f]{8})-(\d{1,5})\.json$/.exec(path);
+    if (asked) {
+      const d = publisher?.contract.versions[asked[2] as string];
+      return d?.hash.startsWith(asked[1] as string) ? json(res, 200, { name: publisher?.name, version: Number(asked[2]), ...d }, LABEL_CSP) : json(res, 404, { error: "not_found" }, LABEL_CSP);
+    }
     if (path.startsWith("/_devui/lib/")) {
       const f = libFile(path);
       if (f) return sendText(res, 200, TYPES[extname(f)] ?? "text/plain; charset=utf-8", readFileSync(f), LABEL_HDRS);
@@ -487,18 +612,31 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
     if (path === "/") {
       const html = readFileSync(join(here, "portal.html"), "utf8")
         .replace("%FRAME%", JSON.stringify(`${labelOrigin()}/_t/${cred}/`))
-        .replace("%LABEL%", JSON.stringify(labelOrigin()));
+        .replace("%LABEL%", JSON.stringify(labelOrigin()))
+        .replace("%PHONE%", JSON.stringify(phone.features));
       return sendText(res, 200, TYPES[".html"] as string, html);
     }
     if (path === "/favicon.ico") return void res.writeHead(204).end();
-    if (path === "/portal.js" || path === "/portal-core.js" || path === "/portal-route.js") return sendText(res, 200, TYPES[".js"] as string, readFileSync(join(here, path.slice(1))));
+    if (path === "/portal.js" || path === "/portal-core.js" || path === "/portal-route.js" || path === "/portal-phone.js") return sendText(res, 200, TYPES[".js"] as string, readFileSync(join(here, path.slice(1))));
     if (path === "/_sim/token" && req.method === "POST") {
       const rec = issueToken();
       return json(res, 200, { token: rec.token, ...prefs });
     }
+    if (path === "/_sim/history" && req.method === "POST") {
+      let q: unknown = null;
+      try {
+        q = JSON.parse((await readBody(req, 4096)) ?? "null");
+      } catch {
+        // below
+      }
+      if (!isObj(q)) return json(res, 400, { error: "invalido" });
+      const a = history(publisher, q);
+      return json(res, a.status, a.body);
+    }
     if (path === "/_sim/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
       res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
+      res.write(`event: phone\ndata: ${JSON.stringify(phone.features)}\n\n`);
       for (const e of log.slice(-200)) res.write(`event: log\ndata: ${JSON.stringify(e)}\n\n`);
       sse.add(res);
       req.on("close", () => sse.delete(res));
@@ -523,6 +661,16 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
           const p: Partial<UserPrefs> = {};
           for (const k of ["locale", "theme", "time_zone"] as const) if (typeof c[k] === "string") p[k] = c[k];
           sim.setUser(p);
+        }
+        else if (c["op"] === "phone" && isObj(c["features"])) sim.setPhone(c["features"]);
+        else if (c["op"] === "alarm" && (c["action"] === "ring" || c["action"] === "stop" || c["action"] === "snooze") && typeof c["id"] === "string" &&
+          (c["source"] === undefined || c["source"] === "ui" || c["source"] === "device")) sim.alarm(c["action"], c["id"], c["source"]);
+        else if (c["op"] === "notice" && (c["action"] === "open" || c["action"] === "dismiss") && isKind(c["kind"])) sim.notice(c["action"], c["kind"]);
+        else if (c["op"] === "alert" && (c["action"] === "stop" || c["action"] === "open") && isKind(c["kind"])) sim.alert(c["action"], c["kind"]);
+        else if (c["op"] === "sos" && typeof c["on"] === "boolean") sim.sos(c["on"]);
+        else if (c["op"] === "alarms" && Array.isArray(c["alarms"]) && c["alarms"].every((a) => isObj(a) && typeof a["id"] === "string")) {
+          // the page's list, from the portal's page: the whole of it, in the place of the one before
+          if (!phone.setUi(c["alarms"] as SimAlarm["alarm"][])) return json(res, 409, { error: "o celular simulado não tem o alarme permitido" });
         }
         else if (c["op"] === "send" && typeof c["text"] === "string") {
           let data: unknown = c["text"];
@@ -603,7 +751,7 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
     const used = new Set(openSessions().map((x) => x.session));
     let session = 0;
     if (used.size < maxSessions) for (session = 1; used.has(session); session++);
-    const tab: Tab = { ws, rx: new TabReceiver({ maxFrame, maxMsg }, user.role !== "reader"), session, user, sid: tsid, nextId: 1, lastRx: Date.now(), texp };
+    const tab: Tab = { ws, rx: new TabReceiver({ maxFrame, maxMsg }, user.role !== "reader" || !!board?.readers), session, user, sid: tsid, nextId: 1, lastRx: Date.now(), texp };
     tabs.add(tab);
     ws.listen({
       binary: (d) => {
@@ -708,12 +856,32 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
       push("user", prefs);
       push("status", status());
     },
+    get phone() {
+      return { features: phone.features, alarms: phone.alarms, notices: phone.notices };
+    },
+    setPhone(p) {
+      if (!phone.set(p)) return;
+      push("phone", phone.features);
+      push("status", status());
+    },
+    alarm: (action, id, source) => phone.alarm(action, id, source),
+    notice(action, kind) {
+      const route = phone.notice(action, kind);
+      if (route !== null) push("route", { route });
+    },
+    alert(action, kind) {
+      const route = phone.alert(action, kind);
+      if (route !== null) push("route", { route });
+    },
+    sos: (on) => phone.sos(on),
     drop() {
       for (const t of [...tabs]) t.ws.close(1006, true);
       say("info", "queda simulada: conexões cortadas sem fechamento (1006)");
     },
     close() {
       clearInterval(beat);
+      board?.stop();
+      publisher?.stop();
       watcher?.close();
       if (pending) clearTimeout(pending);
       for (const t of [...tabs]) t.ws.close(1001, true);
@@ -727,12 +895,24 @@ export async function startSimulator(o: SimOptions): Promise<Simulator> {
     },
   };
 
-  const script = o.device ?? echoDevice;
-  const fn: DeviceScript = typeof script === "function" ? script :
-    ((await import(pathToFileURL(resolve(script)).href)) as { default?: DeviceScript }).default ?? (() => {
-      throw new Error(`${script} não exporta uma função padrão (export default function (device) { … })`);
-    });
-  await fn(device);
+  if (o.phone) sim.setPhone(o.phone);
+  const { schema } = o;
+  const noProgram: DeviceScript = async (d) => {
+    const m = ((await import(pathToFileURL(resolve(schema as string)).href)) as { default?: { format?: unknown; versions?: unknown } }).default;
+    if (m?.format !== 2 || !m.versions) throw new Error(`${schema} não é o módulo de um esquema: use o que "devui schema gen" escreve para a página (casa.js)`);
+    demo(d.thing(m), (board as Board).version);
+  };
+  const script = o.device ?? (schema === undefined ? echoDevice : noProgram);
+  try {
+    const fn: DeviceScript = typeof script === "function" ? script :
+      ((await import(pathToFileURL(resolve(script)).href)) as { default?: DeviceScript }).default ?? (() => {
+        throw new Error(`${script} não exporta uma função padrão (export default function (device) { … })`);
+      });
+    await fn(device);
+  } catch (e) {
+    await sim.close(); // no board: nothing stays open
+    throw e;
+  }
   say("info", `simulador no ar: portal ${sim.portal} · bundle ${relative(process.cwd(), bundle) || "."}`);
   return sim;
 }
@@ -742,12 +922,12 @@ const echoDevice: DeviceScript = (d) => {
   d.on("message", (data, m) => (m.request ? { echo: data } : undefined));
 };
 
-/** The lib the platform serves: the build beside this file (the npm package), else built from src/ (the repository). */
-async function libSource(): Promise<string> {
-  const built = join(here, "v1.js");
+/** A file of the lib the platform serves (`v1`, `contract`, `thing`, `bind`): the build beside this file (the npm package), else built from src/ (the repository). */
+async function libSource(name: string): Promise<string> {
+  const built = join(here, `${name}.js`);
   if (existsSync(built)) return readFileSync(built, "utf8");
   const { buildSync } = await import("esbuild");
-  const r = buildSync({ entryPoints: [join(here, "..", "src", "v1.ts")], bundle: true, minify: true, format: "esm", target: "es2022", legalComments: "none", write: false });
+  const r = buildSync({ entryPoints: [join(here, "..", "src", `${name}.ts`)], bundle: true, minify: true, format: "esm", target: "es2022", legalComments: "none", write: false });
   return r.outputFiles[0]?.text ?? "";
 }
 
@@ -786,5 +966,8 @@ function show(b: Uint8Array, text: boolean): string {
 function hexOf(b: Uint8Array): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(" ");
 }
+
+/** The `kind` of a notice in a control message; none is 0. */
+const isKind = (v: unknown): v is number | undefined => v === undefined || typeof v === "number";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

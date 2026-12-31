@@ -26,6 +26,30 @@ $("botao").onclick = () => {
 const why: CloseReason | null = dev.closeReason;
 console.log(why, dev.transport, dev.devices.length, dev.device("outro"));
 
+// the module of a schema: what `casa.d.ts` declares is what comes (contrato-2.md)
+interface CasaThing {
+  readonly state: { temperatura: number | null };
+  tf: Device;
+  portao: { abrir(p: { tempo: number }): Promise<object> };
+}
+declare const casa: { readonly __thing?: CasaThing };
+const thing = await connect(casa, { adapter: { state: (m) => m as object, set: (c: { luz: number }) => ({ v: c.luz }) } });
+const grau: number | null = thing.state.temperatura;
+await thing.portao.abrir({ tempo: 5 });
+const { portao, caixa } = await connect({ portao: casa, caixa: casa });
+await portao?.portao.abrir({ tempo: 5 });
+console.log(grau, caixa?.tf.state);
+// @ts-expect-error: no such action
+void thing.portao.fechar();
+// @ts-expect-error: a device that is not linked is null
+void caixa.tf;
+// what connect() gave before the schema is the same
+const vazio: Device = await connect({});
+const antes: Awaited<ReturnType<typeof connect>> = vazio;
+console.log(antes.state);
+// @ts-expect-error: the options are checked as before
+void connect({ device: 5 });
+
 // @ts-expect-error: not a state of the API
 const nenhum: State = "sleeping";
 // @ts-expect-error: the ack level is "relay" or "device"

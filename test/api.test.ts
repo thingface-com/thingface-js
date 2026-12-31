@@ -61,6 +61,10 @@ same<Transport, "cloud" | "local">(true);
 same<Env["mode"], Transport>(true);
 // `connect()` resolves with the session
 same<ReturnType<typeof connect>, Promise<Device>>(true);
+// contrato-2.md: `connect(schema)` gives what the schema declares, one for each alias on an app's page, and nothing else changes
+interface CasaThing { state: { temperatura: number | null } }
+const bySchema = (s: { readonly __thing?: CasaThing }) => [connect(s), connect({ a: s }), connect({}), connect({ device: "a" })] as const;
+same<ReturnType<typeof bySchema>, readonly [Promise<CasaThing>, Promise<{ a: CasaThing | null }>, Promise<Device>, Promise<Device>]>(true);
 // decision of 16/10: `s.storage`, kept by the portal (an addition to the table of §7.5)
 same<Device["storage"], DeviceStorage>(true);
 same<keyof DeviceStorage, "get" | "set" | "delete" | "keys">(true);

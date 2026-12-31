@@ -102,6 +102,8 @@ export class Placa {
   re: Buffer = Buffer.alloc(0);
   keys: { rx: Buffer; tx: Buffer; n: number; last: bigint | null } | null = null;
   heard: { iflags: number; data: string; flags: number }[] = [];
+  /** A session just got its keys: the board counts one page more, and says the whole state (contrato-1.md §7). */
+  opened: (() => void) | null = null;
   constructor(psk: Buffer) {
     this.psk = psk;
     const j = this.ident.publicKey.export({ format: "jwk" });
@@ -143,6 +145,7 @@ export class Placa {
       const [a, b] = sym.hk(Buffer.alloc(0), 2) as [Buffer, Buffer];
       this.keys = { rx: a, tx: b, n: 0, last: null };
       this.sym = null;
+      if (this.opened) queueMicrotask(this.opened);
       return [];
     }
     if (kind === 4) {
@@ -157,13 +160,13 @@ export class Placa {
     return [];
   }
   /** A MSG to the tab, with REPLY when it answers a request. */
-  say(text: string, iflags: number, reply = false): Buffer {
+  say(text: string | Uint8Array, iflags: number, reply = false): Buffer {
     const k = this.keys as NonNullable<Placa["keys"]>;
     const n = k.n++;
     const head = Buffer.alloc(9);
     head[0] = 4;
     head.writeBigUInt64LE(BigInt(n), 1);
-    return Buffer.concat([head, seal(k.tx, n, Buffer.from([reply ? 0x40 : 0]), Buffer.concat([Buffer.from([iflags]), Buffer.from(text)]))]);
+    return Buffer.concat([head, seal(k.tx, n, Buffer.from([reply ? 0x40 : 0]), Buffer.concat([Buffer.from([iflags]), typeof text === "string" ? Buffer.from(text) : text]))]);
   }
 }
 

@@ -1,6 +1,6 @@
 # devui.1: vetores de conformidade (T1.2)
 # GERADO por gen_vectors.py; não edite à mão. Formato: README.md desta pasta.
-# 1115 casos
+# 1157 casos
 
 case codec/header
   doc Os 8 bytes do cabeçalho em little-endian.
@@ -288,13 +288,6 @@ case device/type/reserved-d21
   expect ignore
 end
 
-case device/type/reserved-notify
-  doc Tipo 0x62 reservado (D21, §15.2) é ignorado (P7).
-  role device
-  recv 62 00 0000 01000000 7a7a
-  expect ignore
-end
-
 case device/type/reserved-keeps-connection
   doc Tipo reservado no meio do tráfego: ignorado, o id vira lacuna e a sessão segue (P7, T1.2).
   role device
@@ -303,7 +296,7 @@ case device/type/reserved-keeps-connection
   expect deliver session=1 id=1 flags=00 data=61
   recv 61 00 0000 02000000 7a7a
   expect ignore
-  recv 62 00 0100 03000000
+  recv 61 00 0100 03000000
   expect ignore
   recv 20 00 0100 04000000 62
   expect deliver session=1 id=4 flags=00 data=62
@@ -313,7 +306,7 @@ case device/type/reserved-in-handshake
   doc Tipo reservado também é ignorado antes do HELLO_ACK.
   role device
   phase handshake
-  recv 62 00 0000 01000000
+  recv 61 00 0000 01000000
   expect ignore
 end
 
@@ -1584,6 +1577,52 @@ case cloud/reply/pieces-cross-request
   expect deliver session=1 id=6 flags=00 data=61626364
 end
 
+case cloud/reply/read-only
+  doc REPLY com READ_ONLY, inteira: entregue como qualquer resposta (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c0 0100 02000000 72
+  expect deliver session=1 id=2 flags=40 data=72
+  recv 20 c4 0100 03000000 74
+  expect deliver session=1 id=3 flags=44 data=74
+end
+
+case cloud/reply/read-only-pieces
+  doc REPLY com READ_ONLY em todos os pedaços: uma resposta só (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c1 0100 02000000 7231
+  expect pending
+  recv 20 c1 0100 02000000 7232
+  expect pending
+  recv 20 c0 0100 02000000 7233
+  expect deliver session=1 id=2 flags=40 data=723172327233
+end
+
+case cloud/reply/read-only-some-pieces
+  doc READ_ONLY só em parte dos pedaços: não é erro, a resposta sai inteira e não conta como leitura (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c1 0100 02000000 7231
+  expect pending
+  recv 20 40 0100 02000000 7232
+  expect deliver session=1 id=2 flags=40 data=72317232
+  recv 20 41 0100 03000000 7331
+  expect pending
+  recv 20 c0 0100 03000000 7332
+  expect deliver session=1 id=3 flags=40 data=73317332
+end
+
+case cloud/data/read-only-without-reply
+  doc READ_ONLY fora de uma resposta: ignorado, também no estado (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 80 0100 01000000 6869
+  expect deliver session=1 id=1 flags=00 data=6869
+  recv 20 90 0000 02000000 6869
+  expect deliver session=0 id=2 flags=10 data=6869
+end
+
 case cloud/ack/default-level
   doc ACK do dispositivo, sem ACK_LEVEL (nível 2).
   role cloud
@@ -1750,13 +1789,6 @@ case cloud/type/reserved-state
   doc Tipo 0x61 reservado (D21, §15.2) vindo do dispositivo: ignorado (P7).
   role cloud
   recv 61 00 0000 01000000 7a7a
-  expect ignore
-end
-
-case cloud/type/reserved-notify
-  doc Tipo 0x62 reservado (D21, §15.2) vindo do dispositivo: ignorado (P7).
-  role cloud
-  recv 62 00 0000 01000000 7a7a
   expect ignore
 end
 
@@ -2125,6 +2157,292 @@ case cloud/audit/before-hello
   phase handshake
   recv 60 00 0000 01000000 800f006162726975206f20706f7274c3a36f
   expect close code=4400
+end
+
+case device/notify/wrong-direction
+  doc NOTIFY só sobe: vindo da nuvem, 4400 (até a P96 era reservado).
+  role device
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975
+  expect error code=4400 session=0 id=1
+end
+
+case device/notify/before-hello-ack
+  doc NOTIFY antes do HELLO_ACK fecha com 4400.
+  role device
+  phase handshake
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975
+  expect close code=4400
+end
+
+case device/hello-ack/notify-quota
+  doc NOTIFY_QUOTA no HELLO_ACK com dono: os cinco limites.
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010001ce0a0005000a00320003000a00
+  expect control type=03 session=0 id=2 tlv=50:01 tlv=ce:05000a00320003000a00
+end
+
+case device/hello-ack/notify-quota-wrong-size
+  doc NOTIFY_QUOTA tem 10 bytes: com 4, 4400.
+  role device
+  phase handshake
+  recv 03 00 0000 02000000 50010001ce040005000a00
+  expect error code=4400 session=0 id=2
+end
+
+case device/params/notify-quota-ignored
+  doc NOTIFY_QUOTA fora do HELLO_ACK: ignorado (§4).
+  role device
+  recv 50 00 0000 01000000 ce0a0005000a00320003000a005102003c00
+  expect control type=50 session=0 id=1 tlv=51:3c00
+end
+
+case cloud/notify/basic
+  doc NOTIFY só com o texto: um aviso do tipo 0.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975
+end
+
+case cloud/notify/all
+  doc NOTIFY com texto, tipo, nível de alerta e rota.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cb010002cc010001cd0a002f63616d657261732f33
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975 tlv=cb:02 tlv=cc:01 tlv=cd:2f63616d657261732f33
+end
+
+case cloud/notify/kind-only
+  doc Sem texto, com o tipo: a forma do cofre, que vira a frase do produto.
+  role cloud
+  recv 62 00 0000 01000000 cb010002
+  expect control type=62 session=0 id=1 tlv=cb:02
+end
+
+case cloud/notify/neither
+  doc Sem texto e sem tipo: 4400.
+  role cloud
+  recv 62 00 0000 01000000 cc010001
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/empty
+  doc NOTIFY sem TLV: 4400.
+  role cloud
+  recv 62 00 0000 01000000
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/text-at-limit
+  doc NOTIFY_TEXT com 120 bytes, o máximo.
+  role cloud
+  recv 62 00 0000 01000000 ca7800616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+  expect control type=62 session=0 id=1 tlv=ca:616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case cloud/notify/text-over-limit
+  doc NOTIFY_TEXT com 121 bytes: 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca790061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/empty-text
+  doc NOTIFY_TEXT vazio: 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca0000
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/line-break
+  doc NOTIFY_TEXT com quebra de linha: 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca0c0061627269750a666563686f75
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/invalid-utf8
+  doc NOTIFY_TEXT que não é UTF-8: 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca0500706f7274c3
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/bidi
+  doc NOTIFY_TEXT com controle de direção (U+202E): 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca050061e280ae62
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/line-separator
+  doc NOTIFY_TEXT com separador de linha (U+2028): 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca050061e280a862
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/nul
+  doc NOTIFY_TEXT com NUL: 4400, pela regra do AUDIT_TEXT.
+  role cloud
+  recv 62 00 0000 01000000 ca0300610062
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/four-bytes
+  doc Caractere de 4 bytes (U+1F6AA) é texto válido.
+  role cloud
+  recv 62 00 0000 01000000 ca0a00706f72746120f09f9aaa
+  expect control type=62 session=0 id=1 tlv=ca:706f72746120f09f9aaa
+end
+
+case cloud/notify/unknown-level
+  doc NOTIFY_LEVEL desconhecido passa no fio; o gateway o trata como aviso.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cc010009
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975 tlv=cc:09
+end
+
+case cloud/notify/level-wrong-size
+  doc NOTIFY_LEVEL é u8: com 2 bytes, 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cc02000100
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/kind-wrong-size
+  doc NOTIFY_KIND é u8: vazio, 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cb0000
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/route-at-limit
+  doc NOTIFY_ROUTE com 256 bytes, o máximo.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cd00012f616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975 tlv=cd:2f616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case cloud/notify/route-over-limit
+  doc NOTIFY_ROUTE com 257 bytes: 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cd01012f61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/route-empty
+  doc NOTIFY_ROUTE vazia: 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cd0000
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/route-not-a-route
+  doc Rota fora da gramática passa no fio; o gateway a troca pela tela inicial.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975cd03002f2f78
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975 tlv=cd:2f2f78
+end
+
+case cloud/notify/text-repeated
+  doc NOTIFY_TEXT repetido: 4400.
+  role cloud
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975ca0f006f20706f7274c3a36f206162726975
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/unknown-tlv-ignored
+  doc TLV desconhecido no NOTIFY: ignorado, e o quadro vale.
+  role cloud
+  recv 62 00 0000 01000000 9a010001ca0f006f20706f7274c3a36f206162726975
+  expect control type=62 session=0 id=1 tlv=ca:6f20706f7274c3a36f206162726975
+end
+
+case cloud/notify/audit-text-ignored
+  doc AUDIT_TEXT não é do NOTIFY: ignorado; sem texto próprio nem tipo, 4400.
+  role cloud
+  recv 62 00 0000 01000000 8005006162726975
+  expect error code=4400 session=0 id=1
+end
+
+case cloud/notify/session-not-zero
+  doc NOTIFY é da conexão: session diferente de 0, 4400.
+  role cloud
+  session 1
+  recv 62 00 0100 01000000 ca0f006f20706f7274c3a36f206162726975
+  expect error code=4400 session=1 id=1
+end
+
+case cloud/notify/before-hello
+  doc NOTIFY antes do HELLO fecha com 4400 (§6.1).
+  role cloud
+  phase handshake
+  recv 62 00 0000 01000000 ca0f006f20706f7274c3a36f206162726975
+  expect close code=4400
+end
+
+case device/phone-event/basic
+  doc Alguém parou um alarme: o que, qual, quando e quem.
+  role device
+  recv 67 00 0000 01000000 cf010002d00600722d31343030d1080000c018bfa20100006108001111111111111111
+  expect control type=67 session=0 id=1 tlv=cf:02 tlv=d0:722d31343030 tlv=d1:00c018bfa2010000 tlv=61:1111111111111111
+end
+
+case device/phone-event/kind-only
+  doc Só o PHONE_KIND é obrigatório.
+  role device
+  recv 67 00 0000 01000000 cf010005
+  expect control type=67 session=0 id=1 tlv=cf:05
+end
+
+case device/phone-event/unknown-kind
+  doc PHONE_KIND desconhecido passa no fio; o SDK o entrega sem nome.
+  role device
+  recv 67 00 0000 01000000 cf010063
+  expect control type=67 session=0 id=1 tlv=cf:63
+end
+
+case device/phone-event/missing-kind
+  doc Sem PHONE_KIND: 4400.
+  role device
+  recv 67 00 0000 01000000 d00600722d31343030d1080000c018bfa2010000
+  expect error code=4400 session=0 id=1
+end
+
+case device/phone-event/ref-at-limit
+  doc PHONE_REF com 16 bytes, o máximo.
+  role device
+  recv 67 00 0000 01000000 cf010002d0100061616161616161616161616161616161
+  expect control type=67 session=0 id=1 tlv=cf:02 tlv=d0:61616161616161616161616161616161
+end
+
+case device/phone-event/ref-over-limit
+  doc PHONE_REF com 17 bytes: 4400.
+  role device
+  recv 67 00 0000 01000000 cf010002d011006161616161616161616161616161616161
+  expect error code=4400 session=0 id=1
+end
+
+case device/phone-event/at-wrong-size
+  doc PHONE_AT_MS é u64: com 4 bytes, 4400.
+  role device
+  recv 67 00 0000 01000000 cf010002d1040001000000
+  expect error code=4400 session=0 id=1
+end
+
+case device/phone-event/session-not-zero
+  doc PHONE_EVENT é da conexão: session diferente de 0, 4400.
+  role device
+  session 1
+  recv 67 00 0100 01000000 cf010002
+  expect error code=4400 session=1 id=1
+end
+
+case cloud/phone-event/wrong-direction
+  doc PHONE_EVENT só desce: vindo do dispositivo, 4400.
+  role cloud
+  recv 67 00 0000 01000000 cf010002
+  expect error code=4400 session=0 id=1
 end
 
 case cloud/type/browser-only-token

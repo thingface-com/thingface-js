@@ -77,94 +77,44 @@
  * Whether the person sees the page (proposal of 26/12/2026, spec §13r): `visible`, from the page's first line, puts
  * together the host's `devui:visible` and `document.hidden` (src/visible.ts). The channel does not close for the host's
  * word: the 5 min above are of `document.hidden` alone.
+ *
+ * The phone's features (P96, recursos-1.md §5): `phone`, from the page's first line; `unavailable` until the app's
+ * `devui:phone` (src/phone-port.ts), which also brings the calls, in src/phone.ts.
+ *
+ * The binary contract (P95, contrato-1.md): `contract()` and `history()` are only the door here; the reader and the
+ * history are in src/contract.ts, loaded at the first use. What the page already hears by `on('message')` does not change.
+ *
+ * The schema (contrato-2.md): `connect()` of the module `devui schema gen` makes gives an object of the device, with its state
+ * and its actions, which src/thing.ts makes over this very `Device`. Here is only the door, too.
  */
 
+import {
+  TLV_MAX_RX_FRAME, TLV_MAX_RX_MSG, TLV_MAX_TX_MSG, TLV_BUNDLE_HASH, TLV_PING_INTERVAL_S, TLV_PONG_TIMEOUT_S,
+  TLV_ROLE, TLV_USER_PSEUDONYM, TLV_REASON, TLV_ACK_LEVEL, TLV_ERROR_CODE, TLV_RETRY_AFTER_MS,
+  TLV_RECONNECT_WITHIN_MS, TLV_CAN_SEND, TLV_PRESENCE, TLV_SINCE_MS, TLV_EVENT_KIND, TLV_PROTO_RANGE,
+  TLV_TOKEN_VALUE, TLV_SERVER_TIME_MS, TLV_LAST_STATE_AT_MS, TLV_LAST_STATE, TLV_LAST_STATE_FLAGS, TLV_APP_DEVICES,
+  TLV_RTC_CAPS, DEFAULT_MAX_FRAME, DEFAULT_MAX_MSG, REQUEST_TIMEOUT_MS, FIRST_RETRY_MS, RETRY_CEIL_MS, HEALTHY_MS,
+  UP_MS, LIMIT_MS, RETRY_AFTER_TTL_MS, EARLY_MAX_BYTES, WELCOME_WAIT_MS, PING_INTERVAL_S, PONG_TIMEOUT_S,
+  TOKEN_RENEW_MS, TOKEN_RENEW_MIN_MS, PORT_WAIT_MS, HIDDEN_MS, STORAGE_WAIT_MS, MAX_KEY, DB_WAIT_MS, STALL_MS,
+  GRACE_MS, MAX_STALLS, CUT_GAP_MS,
+} from "./numbers.ts";
 import { encodeHeader, encodeTlv, HDR_SIZE } from "./protocol.ts";
+import type { Engine, Host as ContractHost, Listeners } from "./contract.ts";
 import type { Channel, Host } from "./direct.ts";
-import { appDevices, F, T, WebReceiver } from "./rx.ts";
+import type { bind } from "./bind.ts";
+import type { open } from "./thing.ts";
+import * as F from "./flags.ts";
+import * as T from "./frames.ts";
+import { appDevices, WebReceiver } from "./rx.ts";
+import type { createCalls } from "./phone.ts";
+import { createPhone } from "./phone-port.ts";
 import { createRoute } from "./route.ts";
 import { createVisible } from "./visible.ts";
 
-
-// TLVs of the browser leg (spec §4.1); the frame types and flags come from the receiver (rx.ts).
-const TLV_MAX_RX_FRAME = 0x20;
-const TLV_MAX_RX_MSG = 0x21;
-const TLV_MAX_TX_MSG = 0x23;
-const TLV_BUNDLE_HASH = 0x30;
-const TLV_PING_INTERVAL_S = 0x51;
-const TLV_PONG_TIMEOUT_S = 0x52;
-const TLV_ROLE = 0x60;
-const TLV_USER_PSEUDONYM = 0x61;
-const TLV_REASON = 0x64;
-const TLV_ACK_LEVEL = 0x71;
-const TLV_ERROR_CODE = 0x72;
-const TLV_RETRY_AFTER_MS = 0x73;
-const TLV_RECONNECT_WITHIN_MS = 0x75;
-const TLV_CAN_SEND = 0x77;
-const TLV_PRESENCE = 0x78;
-const TLV_SINCE_MS = 0x79;
-const TLV_EVENT_KIND = 0x7a;
-const TLV_PROTO_RANGE = 0x7b;
-const TLV_TOKEN_VALUE = 0x7c;
-const TLV_SERVER_TIME_MS = 0x03;
-const TLV_LAST_STATE_AT_MS = 0x7d;
-const TLV_LAST_STATE = 0x7e;
-const TLV_LAST_STATE_FLAGS = 0x7f;
-const TLV_APP_DEVICES = 0x83;
-const TLV_RTC_CAPS = 0xc9;
-
-/** Until WELCOME carries the device's limits: the smallest the SDK accepts (spec §7.4). */
-const DEFAULT_MAX_FRAME = 1024;
-const DEFAULT_MAX_MSG = 4096;
-const REQUEST_TIMEOUT_MS = 10_000;
-const FIRST_RETRY_MS = 2_000;
-const RETRY_CEIL_MS = 120_000;
-/** A connection that lasted this long was healthy: the backoff starts over (mirror of D9). */
-const HEALTHY_MS = 60_000;
-/** A session refused at the device's limit (4429 `session_limit`): the refusal comes well before UP_MS, and a page that
- * was up tries again for LIMIT_MS, past the PONG_TIMEOUT_S of its old connection. */
-const UP_MS = 5_000;
-const LIMIT_MS = 120_000;
-/** A RETRY_AFTER_MS older than this no longer holds the next reconnection. */
-const RETRY_AFTER_TTL_MS = 60_000;
-/** What the device sent before the page listened, kept for the first listener: the newest, up to this (proposal). */
-const EARLY_MAX_BYTES = 64 * 1024;
-/** How long after the open the lib waits for the WELCOME before taking the relay for one of the F0 (proposal). */
-const WELCOME_WAIT_MS = 1_000;
-/** Keepalive defaults, when the WELCOME does not bring PING_INTERVAL_S and PONG_TIMEOUT_S (§12.1). */
-const PING_INTERVAL_S = 30;
-const PONG_TIMEOUT_S = 75;
-/** The token lives 300 s; the lib renews it every ~4 min (scope §7.3, proposal), counted from when it was asked. */
-const TOKEN_RENEW_MS = 240_000;
-/** The soonest a renewal comes after the open (or the last renewal), when the token is already older than 4 min. */
-const TOKEN_RENEW_MIN_MS = 5_000;
-/** How long the lib waits for the portal's port and for each token, saying hello again every second (proposal). */
-const PORT_WAIT_MS = 10_000;
 /** A token of the channel (JWS compact, spec §12.1): three base64url parts, up to 1 KiB. */
 const TOKEN_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 /** A portal's origin the env may list: https, or http on the loopback (the simulator's portal, F3 T14.6). */
 const PORTAL_ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/;
-/** A tab hidden this long closes, and opens again as it is shown (scope §7.5, proposal). */
-const HIDDEN_MS = 300_000;
-/** How long the lib waits for the portal's answer to each `devui:storage` (proposal). */
-const STORAGE_WAIT_MS = 5_000;
-/** The longest key of `s.storage` (UTF-16 code units; the portal checks the same). */
-const MAX_KEY = 256;
-/** How long the lib waits for the portal's answer to each `devui:db` (the cloud's own deadline is 5 s, §13k.3). */
-const DB_WAIT_MS = 10_000;
-/** A deadline's timer that fires this late found the page stopped (proposal of 21/12/2026): the app's process frozen by
- * the system, a page the browser froze, the device asleep. The throttling of a hidden tab (timers aligned to 1 s) stays
- * under it. */
-const STALL_MS = 2_000;
-/** What a deadline still gets once the page runs again after a stop, or is shown again (proposal of 21/12/2026): an
- * answer already on its way (in the socket, in the host) comes in it. */
-const GRACE_MS = 3_000;
-/** How many late timers a deadline forgives (proposal of 21/12/2026): one stop is the frozen app; the rest bounds a
- * hidden tab whose browser keeps every timer a minute late (Chrome's intensive throttling), which would otherwise never
- * fail. The page shown again or resumed still gives its grace. */
-const MAX_STALLS = 3;
-/** The least time between two cuts of the backoff by `online` or by the page shown again (proposal of 22/12/2026). */
-const CUT_GAP_MS = 10_000;
 
 /** The device's connection as the page sees it. Open, as `Code`, `CloseReason` and `Role` (decision of 16/10): a later
  * v1 may add a state, so a page that switches over it keeps a `default`. */
@@ -190,7 +140,19 @@ export type Code =
   /** `direct()`: the networks did not let the page and the device reach each other. */
   | "DIRECT_BLOCKED"
   /** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
-  | "DIRECT_QUOTA";
+  | "DIRECT_QUOTA"
+  /** `phone` (recursos-1.md §5.3): the person refused the feature, or did not permit it yet. */
+  | "DENIED"
+  /** `phone`: ThingFace suspended the feature for this product. */
+  | "SUSPENDED"
+  /** `phone`: with no tap of the person in the last 5 s. */
+  | "GESTURE"
+  /** `phone`: the page is out of sight. */
+  | "HIDDEN"
+  /** `phone`: the phone is busy with another one. */
+  | "BUSY"
+  /** `phone.ble`: the Bluetooth device refused it. */
+  | "FAILED";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
  * with 429 `session_limit`, or the channel closed with 4429 and that same reason (23/12/2026: a page that was connected
  * tries again for 2 min first), the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
@@ -363,6 +325,171 @@ export interface Visible {
   on(fn: (visible: boolean) => void): () => void;
 }
 
+/** What a device may use of the phone, in the app: `notice` and `alert`, which only the board sends; `alarm`, `location`, `sos`
+ * and `ble` (Bluetooth), which the page asks for here too. Open: a later v1 may add one. */
+export type PhoneFeature = "notice" | "alarm" | "alert" | "location" | "sos" | "ble";
+/** `granted`; `ask`, which `request()` may turn into it; `denied`, refused twice: only the app's settings change it;
+ * `suspended` by ThingFace; `unavailable`: the product does not declare it, or the page is not open in the app. Open: a
+ * later v1 may add one (a `default` in a page's switch). */
+export type PhoneState = "granted" | "ask" | "denied" | "suspended" | "unavailable";
+export type PhoneStatus = Readonly<Record<PhoneFeature, PhoneState>>;
+
+/** One alarm of the page's list: `at`, or `time` with `days`. */
+export interface PhoneAlarm {
+  /** 1 to 16 of `a-z`, `0-9` and `-`, once in the list. The same id with another hour is the same alarm, moved. */
+  id: string;
+  /** 1 to 60 characters, with no control character nor mark of direction. */
+  text: string;
+  /** The second line, by the same rule. */
+  note?: string;
+  /** The moment, in whole **seconds** since 1970. One past by more than 5 min never rings. */
+  at?: number;
+  /** `"HH:MM"`, in the phone's time zone, on each of `days`. */
+  time?: string;
+  /** 1 (Monday) to 7 (Sunday), each once. */
+  days?: number[];
+  /** The screen it opens, as `route.go()` takes it: `cameras/3`. */
+  route?: string;
+}
+export interface PhonePosition {
+  lat: number;
+  lon: number;
+  accuracy_m: number;
+  /** When it was read, in seconds since 1970. */
+  at: number;
+}
+/** What the person picked: `device` is good for this load of the page only. */
+export interface BleDevice {
+  device: string;
+  name: string | null;
+}
+/** A characteristic of a picked device; the UUIDs with 4, 8 or 32 digits (`"181d"`). */
+export interface BleTarget {
+  device: string;
+  service: string;
+  char: string;
+}
+/** Bluetooth with a device the person picked, among the services the product declares. Only `pick()` wants a tap. One
+ * connection at a time; leaving the screen, or hiding it (`visible`), closes it, and the page connects again when shown.
+ * Besides the other codes of `phone`: `CLOSED` (the connection ended), `FAILED` (the device refused it) and `DENIED` for a
+ * service the product does not declare. */
+export interface PhoneBle {
+  /** Opens the app's choice; the device picked before, if any, is let go, and its `closed` is called. */
+  pick(): Promise<BleDevice>;
+  /** `closed` is called once when this connection ends without the page asking for it (out of reach, switched off, the page
+   * hidden): not by `close()` nor by a new `connect()`. The listeners of the connection end with it. */
+  connect(device: string, closed?: () => void): Promise<void>;
+  read(from: BleTarget): Promise<ArrayBuffer>;
+  /** Up to 512 bytes. */
+  write(to: BleTarget, data: ArrayBuffer | ArrayBufferView): Promise<void>;
+  /** `fn` gets each value the device sends. Gives back what turns `fn` off; `close()` and a new `connect()` do too. */
+  listen(to: BleTarget, fn: (data: ArrayBuffer) => void): Promise<() => void>;
+  close(device: string): Promise<void>;
+}
+/** The phone's features for this device (28/12/2026, spec recursos-1.md §5): only in ThingFace's app, only what the
+ * product declares, and only with the person's permission. Elsewhere (the portal, a public page, the board's own page, a
+ * guest's link, an app of before) `status()` says `unavailable` for all, `request()` gives `unavailable`, and the others fail with
+ * the DevuiError `UNAVAILABLE`. The app says what there is with its port: await `connect()` first, or use `on()`.
+ * The calls fail with: `GESTURE` (`request()`, `location.once()`, `sos.open()` and `ble.pick()` go in the handler of a tap;
+ * the others need none), `HIDDEN` (the page is out of sight), `DENIED` (also while the state is `ask`: only `request()` asks the
+ * person), `SUSPENDED`, `RATE_LIMITED` (30 a minute, one of each at a time; Bluetooth after the choice apart, 20 a second),
+ * `BUSY`, `TIMEOUT`, or `INVALID`, whose `message` says the field and why. */
+export interface Phone {
+  /** The state of each feature, now. */
+  status(): PhoneStatus;
+  /** One of them changed; `fn` gets what `status()` gives. Gives back what turns it off. */
+  on(fn: (status: PhoneStatus) => void): () => void;
+  /** The app asks the person, in its own screen; resolves with the new state. */
+  request(feature: PhoneFeature): Promise<PhoneState>;
+  readonly alarms: {
+    /** The page's whole list, up to 64, in the place of the one before (`[]` clears it); apart from the list the board sends. */
+    set(list: PhoneAlarm[]): Promise<{ n: number }>;
+  };
+  readonly location: {
+    /** One reading. */
+    once(): Promise<PhonePosition>;
+  };
+  readonly sos: {
+    /** Opens the app's screen, where the person holds a button to call for help: it never calls by itself. */
+    open(): Promise<void>;
+  };
+  readonly ble: PhoneBle;
+}
+
+/** The module `devui contract gen` writes for the page (P95, contrato-1.md): the contract's name and every version published,
+ * as data. A field is `[name, type, to, extra]`: `to` is 1 (screen), 2 (history) or 3 (both), and `extra` the `scale` of
+ * a decimal, the `values` of an enum, or null. */
+export interface Contract {
+  name: string;
+  versions: { [version: string]: ContractVersion };
+}
+export interface ContractVersion {
+  /** The SHA-256 of the contract, in hex: a state is only read by the very contract the device has. */
+  hash: string;
+  fields: readonly (readonly unknown[])[];
+  /** A field goes to the history alone: the samples do not come live, and `history()` reads them again each minute. */
+  historyOnly?: boolean;
+  screen?: unknown;
+  history?: unknown;
+}
+export interface ContractMeta {
+  /** It came from the device in this connection; false for the state the cloud kept (`lastKnown`). */
+  live: boolean;
+  /** When it came, in ms since 1970 by the browser's clock. */
+  at: number;
+  /** The version of the contract the device uses. */
+  version: number;
+}
+/** The device's state by its contract. The object has every field of the screen, `group.field` as `{group: {field}}`; a
+ * decimal or a float with no value is null, `bytes` is a Uint8Array, and a `countdown` and a `countup` go on by
+ * themselves: they are of the moment `current` is read, or `state` fires. */
+export interface ContractState<S = Record<string, unknown>> {
+  /** Null until the first state, and while `outdated`. A new object at each read. */
+  readonly current: S | null;
+  /** A message was lost: `current` waits for the whole state, already asked for. */
+  readonly behind: boolean;
+  /** The device uses a version, or a content, neither the page nor the cloud knows: the page is to be updated. */
+  readonly outdated: boolean;
+  /** Each state, the one already there for who comes later, and each sign of life with nothing changed. */
+  on(ev: "state", fn: (state: S, meta: ContractMeta) => void): () => void;
+  on(ev: "outdated", fn: () => void): () => void;
+}
+/** `last` (`"8h"`, or ms), up to now and going on live; or `from`, in ms since 1970 or a Date, up to `to`: with no `to`,
+ * live too. */
+export interface HistoryOptions {
+  last?: string | number;
+  from?: number | Date;
+  to?: number | Date;
+  /** About how many points the cloud may reduce a long interval to (more than 6,000 samples), from 2 to 2,000: see `min` and
+   * `max` of the point. */
+  points?: number;
+}
+export interface HistoryPoint {
+  /** ms since 1970: the device's time, by the cloud; of a point that came live, its arrival. */
+  t: number;
+  /** The start of the device the sample is of, and its number in it, which goes up by one: a jump is a sample lost. */
+  series: number;
+  n: number;
+  /** By the field's name (`"heat.relay"`). */
+  values: { [field: string]: unknown };
+  /** The board did not know the time of the sample: `t` is an estimate, from the points around it. */
+  approx?: boolean;
+  /** Only in an interval the cloud reduced (`points`): the point is a stretch of time, `t` its start, `n` and `values` of its
+   * last sample, and here the least and the greatest value of each field that is a number. */
+  min?: { [field: string]: unknown };
+  max?: { [field: string]: unknown };
+}
+export interface HistoryMeta {
+  /** The call is of a sample that came live. */
+  live: boolean;
+  /** The last stretch that stayed without samples after the live join (ms, the points around it); null: none. */
+  gap: { from: number; to: number } | null;
+  /** Why the cloud did not answer, or null: UNAVAILABLE (no history here: the board's own page, a public page, an app's,
+   * or a cloud of before), FORBIDDEN, INVALID (a field that has no history, an interval out of shape, no `contract()`
+   * before), and the others of `s.db`. A passing one is tried again by itself. */
+  error: DevuiError | null;
+}
+
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
 export class DevuiError extends Error {
   readonly code: string;
@@ -532,6 +659,8 @@ const CODES: Record<number, Code> = {
 };
 /** Close codes after which the lib stops, and the reason it gives (§12.1). 4401 asks for a token first. */
 const FINAL: Record<number, CloseReason> = { 4403: "revoked", 4409: "replaced", 4410: "unlinked", 4451: "blocked" };
+/** The close code of a reason of FINAL; undefined for another. */
+const codeOf = (reason: CloseReason): number | undefined => reason === "session_limit" ? 4429 : Object.keys(FINAL).map(Number).find((c) => FINAL[c] === reason);
 const ROLES: Record<number, Role> = { 1: "owner", 2: "operator", 3: "reader" };
 
 export interface ConnectOptions {
@@ -587,8 +716,44 @@ export interface ConnectOptions {
   redial?: () => boolean;
   /** @internal The direct channel's module and the browser's WebRTC, injected in the tests. */
   directModule?: () => Promise<{ Channel: typeof Channel }>;
+  /** @internal The contract's module, injected in the tests. */
+  contractModule?: () => Promise<{ Engine: typeof Engine }>;
   /** @internal */
   RTCPeerConnection?: Host["RTCPeerConnection"];
+}
+
+/** How a page of a schema talks to a board from before it, one that speaks JSON or has a contract of `format` 1 (whose state is
+ * read by the contract: there, only the commands come from here). The rest of the page is the same for every board. */
+export interface ThingAdapter {
+  /** What the board's message says of the state, as the schema has it (`{ lampada: { intensidade: 125 } }`): only the fields it
+   * has, over the ones known. Nothing: the message is no state. */
+  state?(message: Message): object | null | undefined;
+  /** What the page asks a board that only tells its state when asked: the answer goes to `state`. */
+  ask?: Message;
+  /** The command the board knows for a change of the state (`{ lampada: { intensidade: 125 } }`). Nothing: it has none. */
+  // the page writes the types of its own schema
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  set?(change: any): Message;
+  /** The command for each action, by its whole name (`"portao.abrir"`); the board has only the ones here. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actions?: { [name: string]: (params: any) => Message };
+  /** What the board's answer to a command means: `true`, done; an object, done, and what the action returns; `false`, or a text
+   * with the reason, a refusal. Anything else (`undefined`, `null`, a number, a list) says neither, and the call fails with
+   * the code `adapter`. It may be a Promise of one of these. Without `reply` the page waits for no answer, only for the board to
+   * get the command. `name` is the action's, and null of a change. */
+  reply?(answer: Message, name: string | null): unknown;
+  /** The action to the front there is in a message, as `["portao.abrir", { tempo: 5 }]`. Nothing: there is none. */
+  event?(message: Message): [name: string, params?: object] | null | undefined;
+}
+
+/** The options of `connect()` with a schema. */
+export interface ThingOptions extends ConnectOptions {
+  /** For the boards from before the schema; with more than one device, one for each alias. */
+  adapter?: ThingAdapter | { [alias: string]: ThingAdapter };
+  /** @internal The modules of the schema and of the page's attributes, injected in the tests. */
+  thingModule?: () => Promise<{ open: typeof open }>;
+  /** @internal */
+  bindModule?: () => Promise<{ bind: typeof bind }>;
 }
 
 /** @internal The part of the document the lib uses: whether the page is hidden, and when that changes; and the Page
@@ -717,6 +882,9 @@ interface Pending {
 }
 
 type Handler = (...args: never[]) => void;
+
+/** A module of the lib's own folder, of its own version. */
+const load = <M>(file: string): Promise<M> => import(new URL(file, import.meta.url).href) as Promise<M>;
 type Tlvs = Map<number, Uint8Array>;
 
 /** Takes `locale`, `theme` and `time_zone` of `m` into `d.user`, each only when valid (one out of shape, null or absent
@@ -828,6 +996,15 @@ export class Device {
   #caps = 0;
   #direct: Channel | null = null;
   #directing: Promise<DirectChannel> | null = null;
+  /** The contract's module (P95), the contracts of the page, and who takes the binary messages. */
+  #engine: Engine | undefined;
+  /** What waits for the module. */
+  readonly #jobs: ((e: Engine | undefined) => void)[] = [];
+  #contracts = new Map<Contract, ContractState>();
+  #tap: ((b: Uint8Array, at: number) => void) | null = null;
+  /** The binary messages in the contract's shape since the last whole state of this connection, for a `contract()` to come:
+   * none but those, up to 64. */
+  readonly #tail: [Uint8Array, number][] = [];
 
   static {
     takeUser = (d, m, keep) => {
@@ -884,7 +1061,7 @@ export class Device {
       // the first listener gets what came before it, in order, right after it is in place
       this.#early = null;
       queueMicrotask(() => {
-        for (const [data, meta] of early) this.#call(fn, data, meta);
+        for (const [data, meta] of early) safely(fn, data, meta);
       });
     }
     return () => set.delete(fn);
@@ -909,6 +1086,83 @@ export class Device {
     return this.#kids.get(alias) ?? null;
   }
 
+  /** The device's state by its binary contract (P95): `contract` is the module `devui contract gen` made. The same contract
+   * gives the same state. A device that talks JSON gives none, and `on('message')` goes on the same. */
+  contract<S = Record<string, unknown>>(contract: Contract): ContractState<S> {
+    let s = this.#contracts.get(contract);
+    if (!s) {
+      const all: Listeners = new Set();
+      const state: ContractState = {
+        current: null,
+        behind: false,
+        outdated: false,
+        on(ev: string, fn: Handler) {
+          const l: [string, Handler] = [ev, fn];
+          all.add(l);
+          return () => all.delete(l);
+        },
+      };
+      this.#contracts.set(contract, (s = state));
+      this.#use((e) => e?.contract(contract, state, all));
+    }
+    return s as ContractState<S>;
+  }
+
+  /** The history of one or more fields, by the last `contract()` that has them: `fn` gets every point, first with what the
+   * cloud kept and then with each live sample at the end. Gives back what turns it off. */
+  history(fields: string | readonly string[], opts: HistoryOptions, fn: (points: HistoryPoint[], meta: HistoryMeta) => void): () => void {
+    let off: (() => void) | undefined;
+    let on = true;
+    this.#use((e) => {
+      if (!on) return;
+      if (e) off = e.history(fields, opts, fn);
+      else safely(fn, [], { live: false, gap: null, error: new DevuiError("UNAVAILABLE") });
+    });
+    return () => {
+      on = false;
+      off?.();
+    };
+  }
+
+  /** Runs `job` with the contract's module, never inside this call; with none at each failed try to load it, from the fourth. */
+  #use(job: (e: Engine | undefined) => void): void {
+    const e = this.#engine;
+    if (e) queueMicrotask(() => job(e));
+    else if (this.#jobs.push(job) === 1) void this.#load();
+  }
+
+  /** The contract's module: tried again after 1, 2, 4… s, up to a minute, until the device closes (at least four times). */
+  async #load(): Promise<void> {
+    const root = this.#root ?? this;
+    const opts = this.#opts;
+    for (let i = 0; i < 4 || this.state !== "closed"; i++) {
+      try {
+        // the browser may keep the failure of an address, so each try has its own
+        const { Engine: E } = await (opts.contractModule?.() ?? load<{ Engine: typeof Engine }>("contract.js?" + i));
+        this.#engine = new E({
+          device: this,
+          root,
+          opts,
+          doc: root.#doc,
+          tail: this.#tail,
+          tap: (fn) => (this.#tap = fn),
+          want: () => root.#ws && this.#tx(root.#ws, 0x76, 0, 0, new Uint8Array(0)),
+          skew: () => root.#skew,
+          ask: askDb,
+          DevuiError,
+          call: safely,
+        } satisfies ContractHost);
+      } catch (e) {
+        if (i === 3) console.error(e);
+      }
+      const e = this.#engine;
+      if (e || i > 2) for (const job of [...this.#jobs]) safely(job, e);
+      if (e) break;
+      await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** i)));
+    }
+    this.#jobs.length = 0; // closed with no module: who asks later has four tries of its own
+  }
+
   /** The direct channel (spec §13p): heavy data straight between this page and the device's program, by WebRTC, up to 4 MB a
    * message, instead of through the cloud. One per device: asked again while there is one, it is the same. Rejects with
    * DIRECT_UNSUPPORTED, DIRECT_FORBIDDEN, DIRECT_BLOCKED or DIRECT_QUOTA, or OFFLINE and the others of `send`. */
@@ -929,8 +1183,7 @@ export class Device {
     if (!this.canDirect) throw new DevuiError("DIRECT_UNSUPPORTED");
     const root = this.#root ?? this;
     // apart from this file, and only for who asks: in its own folder, of its own version
-    const load = this.#opts.directModule ?? ((): Promise<{ Channel: typeof Channel }> => import(new URL("./direct.js", import.meta.url).href));
-    const m = await load().catch(() => null);
+    const m = await (this.#opts.directModule?.() ?? load<{ Channel: typeof Channel }>("direct.js")).catch(() => null);
     if (!m) throw new DevuiError("UNAVAILABLE");
     if ((this.state as State) === "closed") throw new DevuiError("CLOSED");
     return new Promise((resolve, reject) => {
@@ -961,11 +1214,7 @@ export class Device {
 
   /** An exception in the app's handler never breaks the lib: it goes to the console as an uncaught error. */
   #emit(ev: string, ...args: unknown[]): void {
-    for (const fn of this.#handlers.get(ev) ?? []) this.#call(fn, ...args);
-  }
-
-  #call(fn: Handler, ...args: unknown[]): void {
-    safely(fn, ...args);
+    for (const fn of this.#handlers.get(ev) ?? []) safely(fn, ...args);
   }
 
   #setState(s: State): void {
@@ -1134,6 +1383,7 @@ export class Device {
 
   /** No cloud, for now: what was pending fails with OFFLINE (a drop, or a tab hidden for 5 min). */
   #away(): void {
+    this.#tail.length = 0;
     this.#failAll("OFFLINE");
     this.#setState("reconnecting");
     this.#direct?.offline();
@@ -1180,7 +1430,7 @@ export class Device {
     this.#ws = null;
     this.closeReason = reason;
     this.#setState("closed");
-    this.#direct?.stop(Number(Object.keys(FINAL).find((k) => FINAL[Number(k)] === reason) ?? 4401));
+    this.#direct?.stop(codeOf(reason) ?? 4401);
     if (ws && reason === "closed") ws.close(1000);
     this.#failAll("CLOSED");
     // tell the frame the channel closed for a revocation (§12.1): the portal re-checks the access at once, so the
@@ -1384,7 +1634,7 @@ export class Device {
     const at = num(t.get(TLV_LAST_STATE_AT_MS));
     const flags = t.get(TLV_LAST_STATE_FLAGS);
     if (data === undefined || at === undefined || flags === undefined) {
-      if (data !== undefined || at !== undefined || flags !== undefined) console.warn("devui: WELCOME with part of LAST_STATE: ignored");
+      if ((data ?? at ?? flags) !== undefined) console.warn("LAST_STATE");
       return;
     }
     const known = this.lastKnown;
@@ -1475,18 +1725,21 @@ export class Device {
       for (this.#earlyBytes += data.length; this.#earlyBytes > EARLY_MAX_BYTES; ) {
         this.#earlyBytes -= (early.shift() as [Message, MessageMeta, number])[2];
       }
-      return;
-    }
-    this.#emit("message", msg, meta);
+    } else this.#emit("message", msg, meta);
+    if (h.flags & F.TEXT) return;
+    // a message of the contract (contrato-1.md §3): 0xD4 to 0xD7 is a whole state
+    const m = data[0] as number;
+    const now = Date.now();
+    const tail = this.#tail;
+    if (m >> 2 === 0x35) tail.length = 0;
+    if (m >> 4 === 0xd && data.length <= 8192 && tail.length < 64) tail.push([data, now]);
+    if (this.#tap) safely(this.#tap, data, now);
   }
 }
 
 /** A little-endian unsigned integer (the receiver checked its size); undefined when absent. */
 function num(v: Uint8Array | undefined): number | undefined {
-  if (!v) return undefined;
-  let x = 0;
-  for (let i = v.length - 1; i >= 0; i--) x = x * 256 + (v[i] as number);
-  return x;
+  return v?.reduceRight((x, b) => x * 256 + b, 0);
 }
 
 function str(v: Uint8Array | undefined): string | null {
@@ -1556,6 +1809,16 @@ const [pageVisible, visiblePort] = createVisible((globalThis as { document?: Doc
  * `import { visible }` stops the whole page where the lib is older than it. */
 export const visible: Visible = pageVisible;
 
+const [pagePhone, phonePort] = createPhone(
+  safely,
+  // the browser may keep the failure of an address, so each try has its own
+  async () => (await load<{ createCalls: typeof createCalls }>("phone.js?" + Date.now())).createCalls(viaPort, DevuiError, safely),
+  () => Promise.reject(new DevuiError("UNAVAILABLE")),
+);
+/** The phone's alarm, location, call for help and Bluetooth, in the app. Import it as `import * as tf from "/_devui/v1.js"`
+ * and use `tf.phone?.status()`: `import { phone }` stops the whole page where the lib is older than it. */
+export const phone: Phone = pagePhone;
+
 /** The portal's port (§7.3, steps 1 and 2): `devui:hello` to `window.parent`, only to the listed portals, every second;
  * the port is taken only from one of them and only from `window.parent`. Null when there is no parent or no port came. */
 function portalPort(win: WindowLike, origins: readonly string[], doc: DocLike | undefined): Promise<PortLike | null> {
@@ -1573,7 +1836,7 @@ function portalPort(win: WindowLike, origins: readonly string[], doc: DocLike | 
     };
     const on = (ev: PortalMessage): void => {
       const port = ev.ports?.[0];
-      if (ev.source === parent && origins.includes(ev.origin) && isObj(ev.data) && ev.data.type === "devui:port" && port && ev.ports.length === 1) done(port);
+      if (ev.source === parent && origins.includes(ev.origin) && (ev.data as { type?: unknown } | null)?.type === "devui:port" && port && ev.ports.length === 1) done(port);
     };
     const say = (): void => {
       for (const o of origins) {
@@ -1645,7 +1908,7 @@ function appPort(win: WindowLike, bridge: { postMessage(text: string): void }, d
         if (m.type === "devui:port" && Object.keys(m).length === 1) done(((open = true), port));
         return;
       }
-      if (typeof m.b64 === "string") {
+      if (m.type === "devui:frame" && typeof m.b64 === "string") {
         try {
           m = { type: m.type, data: Uint8Array.from(atob(m.b64), (c) => c.charCodeAt(0)).buffer };
         } catch {
@@ -1686,8 +1949,8 @@ async function viaPort(portOf: (() => Promise<PortLike | null>) | undefined, wai
       f();
     };
     const on = (ev: { data: unknown }): void => {
-      const m = ev.data;
-      if (isObj(m) && m.type === msg.type && m.id === id) done(() => resolve(m));
+      const m = ev.data as Record<string, unknown>; // may be null
+      if (m?.type === msg.type && m.id === id) done(() => resolve(m));
     };
     const cancel = deadline(doc, waitMs, () => done(() => reject(fail("TIMEOUT"))));
     port.addEventListener("message", on);
@@ -1732,25 +1995,28 @@ function filesOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: n
   };
 }
 
+/** One request of the simple database, or of the history, through the port. */
+// each caller types its own answer
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function askDb(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined, scope: string, q: object): Promise<any> {
+  const dates = function (this: Record<string, unknown>, k: string, v: unknown): unknown {
+    return this[k] instanceof Date ? { $date: v } : v;
+  };
+  let query: unknown;
+  try {
+    query = JSON.parse(JSON.stringify(q, dates)); // no undefined, no Date, no cycle
+  } catch {
+    throw new DbError("INVALID", "invalido", 0, "not JSON");
+  }
+  return bodyOf(await viaPort(portOf, waitMs, doc, { type: "devui:db", scope, query }, unavailable));
+}
+
 /** `s.db` through the portal's port (P82, §5 of the T15.1 survey): `devui:db` with `v: 1`, an id, the scope (`device`
  * or `account`: the portal's route) and the request of §13k.4 without `scope`; the answer with the same id carries the
  * HTTP status, the body and, on a 429 or a 503, `retry_after_ms`. A `Date` goes as `{"$date"}`. */
 function dbOf(portOf: (() => Promise<PortLike | null>) | undefined, waitMs: number, doc: DocLike | undefined): DeviceDb {
-  const dates = function (this: Record<string, unknown>, k: string, v: unknown): unknown {
-    return this[k] instanceof Date ? { $date: v } : v;
-  };
   const tables = (scope: "device" | "account") => (table: string): DbTable => {
-    // each method types its own answer
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const go = async (op: string, q: object): Promise<any> => {
-      let query: unknown;
-      try {
-        query = JSON.parse(JSON.stringify({ ...q, op, table }, dates)); // no undefined, no Date, no cycle; never another op or table
-      } catch {
-        throw new DbError("INVALID", "invalido", 0, "not JSON");
-      }
-      return bodyOf(await viaPort(portOf, waitMs, doc, { type: "devui:db", scope, query }, unavailable));
-    };
+    const go = (op: string, q: object) => askDb(portOf, waitMs, doc, scope, { ...q, op, table }); // never another op or table
     return {
       insert: (record, o = {}) => go("insert", { record, op_id: o.opId }),
       update: (id, set) => go("update", { id, set }),
@@ -1853,7 +2119,7 @@ function portSocket(port: PortLike): WebSocketLike {
     close: (code?: number) => port.postMessage({ type: "devui:close", code }),
   } as WebSocketLike;
   port.addEventListener("message", ({ data: m }) => {
-    if (isObj(m)) ({ "devui:opened": s.onopen, "devui:frame": s.onmessage, "devui:close": s.onclose } as Record<string, ((m: never) => void) | null>)[m.type as string]?.(m as never);
+    ({ "devui:opened": s.onopen, "devui:frame": s.onmessage, "devui:close": s.onclose } as Record<string, ((m: never) => void) | null>)[(m as { type: string } | null)?.type as string]?.(m as never);
   });
   port.postMessage({ type: "devui:open", v: 1 });
   return s;
@@ -1902,9 +2168,24 @@ export function mediateLinks(w: LinkWindow | undefined, portOf: () => Promise<Po
   }, false);
 }
 
+/** The device by its schema: `schema` is the module `devui schema gen` makes, and what comes is its `thing`: `thing.state`,
+ * `thing.set()`, each action as a method, `thing.on`, and in `thing.tf` the `Device` of always. */
+export function connect<T = Device>(schema: { readonly __thing?: T }, opts?: ThingOptions): Promise<T>;
+/** On a page of several devices, the schema of each alias: a `thing` for each, or null for the one that is not linked. */
+export function connect<M extends { readonly [alias: string]: { readonly __thing?: unknown } }>(schemas: M, opts?: ThingOptions): Promise<{ [A in keyof M]: (M[A] extends { readonly __thing?: infer T } ? T : never) | null }>;
 /** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online
  * on a relay of the F0, reconnecting, or closed). */
-export function connect(opts: ConnectOptions = {}): Promise<Device> {
+export function connect(opts?: ConnectOptions): Promise<Device>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function connect(opts: any = {}, more: ThingOptions = {}): Promise<unknown> {
+  // a schema, or one for each alias
+  if ([opts, ...Object.values<{ format?: unknown; versions?: unknown } | null>(opts)].some((s) => s?.format === 2 && s.versions)) {
+    const get = more.thingModule ?? (() => load<{ open: typeof open }>("thing.js").catch(() => load<{ open: typeof open }>("thing.js?1")));
+    return get().then((m) => m.open(opts, more, connect));
+  }
+  return page(opts);
+}
+function page(opts: ConnectOptions): Promise<Device> {
   const g = globalThis as { location?: Location; fetch?: ConnectOptions["fetch"]; window?: WindowLike; document?: DocLike };
   const doc = opts.document ?? g.document;
   const loc = g.location;
@@ -1957,10 +2238,12 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
       .then((p) => {
         // the portal's `devui:user` (T22.4): only through this port, the token's, never from the window; in its exact
         // shape, the type and the three, no field more nor less
-        if (p) routePort(p);
-        if (p) visiblePort(p);
-        if (p) (heldPort = p).addEventListener("message", ({ data: m }) => isObj(m) && m.type === "devui:user" && Object.keys(m).length === 4 && "locale" in m && "theme" in m && "time_zone" in m && (userSeq++, user(m)));
-        else port = null; // asked again at the next attempt
+        if (p) {
+          routePort(p);
+          visiblePort(p);
+          phonePort(p);
+          (heldPort = p).addEventListener("message", ({ data: m }: { data: any }) => m?.type === "devui:user" && Object.keys(m).length === 4 && "locale" in m && "theme" in m && "time_zone" in m && (userSeq++, user(m)));
+        } else port = null; // asked again at the next attempt
         return p;
       });
     const p = await port;
@@ -2050,7 +2333,7 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
         [token, ended] = await ask();
         continue;
       }
-      const stop = ({ 401: "logout", 403: "revoked", 410: "unlinked", 451: "blocked" } as Record<number, CloseReason>)[r.status];
+      const stop = r.status === 401 ? "logout" : r.status !== 409 && FINAL[4000 + r.status];
       // a fresh token refused too: the login expired; the frame hears it as a 4401 and says the session expired (not
       // after the page's own close() during the dial)
       if (r.status === 401 && d?.state !== "closed") tell(4401);
@@ -2062,10 +2345,10 @@ export function connect(opts: ConnectOptions = {}): Promise<Device> {
   };
   // the close codes that mean the access was revoked (§12.1): the frame hears them through the port and re-checks;
   // and 4409 replaced (27/11/2026): a newer tab took this one's place, which the guest link's page says (its ceiling
-  // of tabs is the owner's); the other pages ignore it
-  const closedCode: Partial<Record<CloseReason, number>> = { revoked: 4403, replaced: 4409, unlinked: 4410, blocked: 4451 };
+  // of tabs is the owner's); the other pages ignore it. And 4429 session_limit (30/12/2026): the portal says there are too
+  // many tabs open
   const onStop = (reason: CloseReason): void => {
-    const code = closedCode[reason];
+    const code = codeOf(reason);
     if (code !== undefined) tell(code);
     // the board's login ended: the page again, where the board shows its login (P77, decision 8)
     if (local && reason === "logout") loc?.reload();

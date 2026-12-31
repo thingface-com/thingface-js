@@ -1,0 +1,658 @@
+# esquema-2.vec: GERADO por gen_esquema.py (contrato-2.md). Não edite.
+# schema: source (JSON) -> canon, hash e sizes (bytes no pior caso), ou refuse <código>.
+# reader: um leitor novo; cada read dá whole|changed|same|missed|outdated|refused e o estado inteiro da tela.
+# request: write é o que se quis pedir; bytes, o pedido; who, quem pediu e a partida da placa; reply, a resposta sem chamar a
+#   função, ou handler, o que a função recebe. emit: a action da placa para o front. reply: a resposta com valores.
+# compat: duas versões do mesmo nome; expect ok ou o código.
+
+schema casa
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  canon {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  hash 71a87f414f90d060e28bdb2e463f19a3d430395851a8020f589f63783ce9b652
+  sizes state=4 sample=2 buffer=512
+end
+
+schema heatlatch
+  source {"format":2,"name":"heatlatch","version":3,"screen":{"every":"5s","alive":"10s"},"history":{"every":"1min","keep":"30d","buffer":"512B","send":{"time":"5min"}},"fields":[{"name":"temperature","type":"decimal","decimals":2,"unit":"\u00b0C","history":true},{"name":"sensor","type":"enum","values":["reading","ok","fault"]},{"name":"sensor_errors","type":"uint32"},{"name":"cool.enabled","type":"bool","set":"operator"},{"name":"cool.on_at","type":"decimal","decimals":1,"min":-50,"max":120,"unit":"\u00b0C","urgent":true,"set":"operator"},{"name":"cool.off_at","type":"decimal","decimals":1,"min":-50,"max":120,"unit":"\u00b0C","urgent":true,"set":"operator"},{"name":"cool.min_off_s","type":"uint16","max":3600,"unit":"s","urgent":true,"set":"operator"},{"name":"cool.on_if_sensor_fails","type":"bool","set":"operator"},{"name":"cool.state","type":"enum","values":["disabled","off","waiting","on"]},{"name":"cool.relay","type":"bool","history":true},{"name":"cool.wait_s","type":"countdown"},{"name":"heat.enabled","type":"bool","set":"operator"},{"name":"heat.on_at","type":"decimal","decimals":1,"min":-50,"max":120,"unit":"\u00b0C","urgent":true,"set":"operator"},{"name":"heat.off_at","type":"decimal","decimals":1,"min":-50,"max":120,"unit":"\u00b0C","urgent":true,"set":"operator"},{"name":"heat.min_off_s","type":"uint16","max":3600,"unit":"s","urgent":true,"set":"operator"},{"name":"heat.on_if_sensor_fails","type":"bool","set":"operator"},{"name":"heat.state","type":"enum","values":["disabled","off","waiting","on"]},{"name":"heat.relay","type":"bool","history":true},{"name":"heat.wait_s","type":"countdown"},{"name":"wifi_rssi","type":"int8","tolerance":4,"unit":"dBm"},{"name":"ip","type":"ipv4"},{"name":"uptime_s","type":"countup"},{"name":"reset_reason","type":"text","max":32},{"name":"reset_detail","type":"text","max":63},{"name":"heap","type":"uint32","tolerance":1024}],"refuse":["cool_gap","cool_order","heat_gap","heat_order","overlap","both_on_fault"]}
+  canon {"actions":[],"fields":[{"max":32767,"min":-32767,"name":"temperature","null":false,"scale":100,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"name":"sensor","set":0,"to":1,"type":"enum","urgent":true,"values":["reading","ok","fault"]},{"max":4294967295,"min":0,"name":"sensor_errors","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":false},{"from":3,"name":"cool.enabled","set":2,"to":1,"type":"bool","urgent":true},{"from":3,"max":1200,"min":-500,"name":"cool.on_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":1200,"min":-500,"name":"cool.off_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":3600,"min":0,"name":"cool.min_off_s","set":2,"to":1,"tolerance":0,"type":"uint16","urgent":true},{"from":3,"name":"cool.on_if_sensor_fails","set":2,"to":1,"type":"bool","urgent":true},{"name":"cool.state","set":0,"to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"cool.relay","set":0,"to":3,"type":"bool","urgent":true},{"name":"cool.wait_s","set":0,"to":1,"type":"countdown","urgent":false},{"from":3,"name":"heat.enabled","set":2,"to":1,"type":"bool","urgent":true},{"from":3,"max":1200,"min":-500,"name":"heat.on_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":1200,"min":-500,"name":"heat.off_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":3600,"min":0,"name":"heat.min_off_s","set":2,"to":1,"tolerance":0,"type":"uint16","urgent":true},{"from":3,"name":"heat.on_if_sensor_fails","set":2,"to":1,"type":"bool","urgent":true},{"name":"heat.state","set":0,"to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"heat.relay","set":0,"to":3,"type":"bool","urgent":true},{"name":"heat.wait_s","set":0,"to":1,"type":"countdown","urgent":false},{"max":127,"min":-128,"name":"wifi_rssi","set":0,"to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","set":0,"to":1,"type":"ipv4","urgent":false},{"name":"uptime_s","set":0,"to":1,"type":"countup","urgent":false},{"max":32,"name":"reset_reason","set":0,"to":1,"type":"text","urgent":false},{"max":63,"name":"reset_detail","set":0,"to":1,"type":"text","urgent":false},{"max":4294967295,"min":0,"name":"heap","set":0,"to":1,"tolerance":1024,"type":"uint32","urgent":false}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":{"bytes":0,"samples":0,"time":300000}},"name":"heatlatch","refuse":["cool_gap","cool_order","heat_gap","heat_order","overlap","both_on_fault"],"screen":{"alive":10000,"every":5000,"idle":0,"whole":60000},"version":3}
+  hash a6ddb020ca5392daad08b3a4403f755602f5cd77f6c027ec40cca65bd5349cdf
+  sizes state=141 sample=4 buffer=512
+end
+
+schema gatepulse
+  source {"format":2,"name":"gatepulse","version":1,"fields":[{"name":"name","type":"text","max":32},{"name":"gate.state","type":"enum","values":["reading","closed","open"]},{"name":"gate.since","type":"countup"},{"name":"gate.openings","type":"uint32"},{"name":"relay","type":"bool"},{"name":"pulses","type":"uint32"},{"name":"last.source","type":"enum","values":["none","cloud","serial","button","api","device"]},{"name":"last.since","type":"countup"},{"name":"last.who","type":"bytes","max":8},{"name":"last.sequence","type":"uint8"},{"name":"delay_s","type":"decimal","decimals":1,"min":1,"max":30,"unit":"s","set":"operator"},{"name":"second_pulse","type":"countdown"},{"name":"clone","type":"bool"},{"name":"wifi_rssi","type":"int8","tolerance":4,"unit":"dBm"},{"name":"uptime_s","type":"countup"},{"name":"reset_reason","type":"text","max":32},{"name":"heap","type":"uint32","tolerance":1024},{"name":"version","type":"text","max":24},{"name":"update.auto","type":"bool","set":"owner"},{"name":"update.version","type":"text","max":24},{"name":"update.running","type":"bool"}],"refuse":["running"],"actions":[{"name":"gate.pulse","once":true},{"name":"gate.double_pulse","once":true},{"name":"gate.open","once":true,"refuse":["already_open","no_state"]},{"name":"gate.open_partial","once":true,"refuse":["already_open","no_state"]},{"name":"gate.close","once":true,"refuse":["already_closed","no_state"]},{"name":"update.install","role":"owner","refuse":["no_update"]}]}
+  canon {"actions":[{"from":3,"name":"gate.pulse","once":true,"params":[],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"gate.double_pulse","once":true,"params":[],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"gate.open","once":true,"params":[],"reads":false,"refuse":["already_open","no_state"],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"gate.open_partial","once":true,"params":[],"reads":false,"refuse":["already_open","no_state"],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"gate.close","once":true,"params":[],"reads":false,"refuse":["already_closed","no_state"],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"update.install","once":false,"params":[],"reads":false,"refuse":["no_update"],"returns":[],"role":1,"timeout":10000,"to":1}],"fields":[{"max":32,"name":"name","set":0,"to":1,"type":"text","urgent":false},{"name":"gate.state","set":0,"to":1,"type":"enum","urgent":true,"values":["reading","closed","open"]},{"name":"gate.since","set":0,"to":1,"type":"countup","urgent":false},{"max":4294967295,"min":0,"name":"gate.openings","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":false},{"name":"relay","set":0,"to":1,"type":"bool","urgent":true},{"max":4294967295,"min":0,"name":"pulses","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":false},{"name":"last.source","set":0,"to":1,"type":"enum","urgent":true,"values":["none","cloud","serial","button","api","device"]},{"name":"last.since","set":0,"to":1,"type":"countup","urgent":false},{"max":8,"name":"last.who","set":0,"to":1,"type":"bytes","urgent":false},{"max":255,"min":0,"name":"last.sequence","set":0,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"max":300,"min":10,"name":"delay_s","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":false},{"name":"second_pulse","set":0,"to":1,"type":"countdown","urgent":false},{"name":"clone","set":0,"to":1,"type":"bool","urgent":true},{"max":127,"min":-128,"name":"wifi_rssi","set":0,"to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"uptime_s","set":0,"to":1,"type":"countup","urgent":false},{"max":32,"name":"reset_reason","set":0,"to":1,"type":"text","urgent":false},{"max":4294967295,"min":0,"name":"heap","set":0,"to":1,"tolerance":1024,"type":"uint32","urgent":false},{"max":24,"name":"version","set":0,"to":1,"type":"text","urgent":false},{"from":3,"name":"update.auto","set":1,"to":1,"type":"bool","urgent":true},{"max":24,"name":"update.version","set":0,"to":1,"type":"text","urgent":false},{"name":"update.running","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":null,"name":"gatepulse","refuse":["running"],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  hash dd314d6b0e8c7b2276a4fb3f810841b2787c5fd94b7e17a289c599bd90d8e467
+  sizes state=162 sample=0 buffer=0
+end
+
+schema meetings
+  source {"format":2,"name":"meetings","version":2,"fields":[{"name":"v","type":"text","max":15},{"name":"relogio","type":"bool"},{"name":"agora","type":"countup"},{"name":"agenda.estado","type":"enum","values":["sem_link","esperando","baixando","ok","erro"]},{"name":"agenda.erro","type":"text","max":23},{"name":"agenda.sinc","type":"uint32"},{"name":"agenda.eventos","type":"uint16"},{"name":"agenda.ocultas","type":"uint16"},{"name":"agenda.nao_suportadas","type":"uint16"},{"name":"agendas","type":"list","size":3,"fields":[{"name":"tem","type":"bool"},{"name":"cor","type":"enum","values":["azul","verde","rosa","laranja","roxo"]},{"name":"estado","type":"enum","values":["sem_link","esperando","baixando","ok","erro"]},{"name":"erro","type":"text","max":23},{"name":"sinc","type":"uint32"},{"name":"n","type":"uint16"}]},{"name":"ajustes.alerta","type":"uint8","max":60,"unit":"min","set":"owner"},{"name":"ajustes.led","type":"bool","set":"owner"},{"name":"ajustes.dias","type":"uint8","max":127,"set":"owner"},{"name":"ajustes.inicio","type":"uint16","max":1440,"set":"owner"},{"name":"ajustes.fim","type":"uint16","max":1440,"set":"owner"},{"name":"ajustes.brilho_dentro","type":"uint8","max":100,"unit":"%","set":"owner"},{"name":"ajustes.brilho_fora","type":"uint8","max":100,"unit":"%","set":"owner"},{"name":"ajustes.volume","type":"uint8","max":100,"unit":"%","set":"owner"},{"name":"ajustes.som","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"set":"owner"},{"name":"ajustes.volume_alarme","type":"uint8","max":100,"unit":"%","set":"owner"},{"name":"ajustes.som_alarme","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"set":"owner"},{"name":"ajustes.brilho_alarme","type":"uint8","min":5,"max":100,"unit":"%","set":"owner"},{"name":"brilho","type":"uint8","unit":"%"},{"name":"expediente","type":"bool"},{"name":"alarmes","type":"list","max":10,"urgent":true,"fields":[{"name":"id","type":"uint16"},{"name":"min","type":"uint16","max":1439},{"name":"dias","type":"uint8","min":1,"max":127},{"name":"on","type":"bool"},{"name":"texto","type":"text","max":180},{"name":"som","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"optional":true},{"name":"volume","type":"uint8","max":100,"optional":true},{"name":"brilho","type":"uint8","min":5,"max":100,"optional":true}]},{"name":"eventos_v","type":"uint32","urgent":true}],"refuse":["horario"],"actions":[{"name":"sincronizar","refuse":["sem_link"]},{"name":"eventos.ler","reads":true,"params":[{"name":"de","type":"uint16"}],"refuse":["memoria"],"returns":[{"name":"total","type":"uint16"},{"name":"itens","type":"list","max":30,"fields":[{"name":"inicio","type":"uint32"},{"name":"fim","type":"uint32"},{"name":"agenda","type":"uint8"},{"name":"titulo","type":"text","max":80}]}]},{"name":"agenda.salvar","role":"owner","from":["people"],"refuse":["link_invalido","cheia"],"params":[{"name":"i","type":"uint8","max":2,"optional":true},{"name":"link","type":"text","max":1000},{"name":"cor","type":"enum","values":["azul","verde","rosa","laranja","roxo"],"optional":true}]},{"name":"agenda.remover","role":"owner","refuse":["sem_link"],"params":[{"name":"i","type":"uint8","max":2}]},{"name":"agenda.colorir","role":"owner","params":[{"name":"i","type":"uint8","max":2},{"name":"cor","type":"enum","values":["azul","verde","rosa","laranja","roxo"]}]},{"name":"alarme.salvar","role":"owner","refuse":["cheio","nao_existe","texto_invalido"],"returns":[{"name":"id","type":"uint16"}],"params":[{"name":"id","type":"uint16","optional":true},{"name":"min","type":"uint16","max":1439},{"name":"dias","type":"uint8","min":1,"max":127},{"name":"on","type":"bool"},{"name":"texto","type":"text","max":180},{"name":"som","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"optional":true},{"name":"volume","type":"uint8","max":100,"optional":true},{"name":"brilho","type":"uint8","min":5,"max":100,"optional":true}]},{"name":"alarme.remover","role":"owner","refuse":["nao_existe"],"params":[{"name":"id","type":"uint16"}]},{"name":"alarme.testar","role":"owner","params":[{"name":"texto","type":"text","max":180},{"name":"som","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"optional":true},{"name":"volume","type":"uint8","max":100,"optional":true},{"name":"brilho","type":"uint8","min":5,"max":100,"optional":true}]},{"name":"som.testar","role":"owner","params":[{"name":"som","type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"],"optional":true},{"name":"volume","type":"uint8","max":100,"optional":true}]},{"name":"brilho_previa","role":"owner","params":[{"name":"valor","type":"uint8","min":5,"max":100}]}]}
+  canon {"actions":[{"from":3,"name":"sincronizar","once":false,"params":[],"reads":false,"refuse":["sem_link"],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"eventos.ler","once":false,"params":[{"max":65535,"min":0,"name":"de","optional":false,"type":"uint16"}],"reads":true,"refuse":["memoria"],"returns":[{"max":65535,"min":0,"name":"total","optional":false,"type":"uint16"},{"count":30,"fields":[{"max":4294967295,"min":0,"name":"inicio","optional":false,"type":"uint32"},{"max":4294967295,"min":0,"name":"fim","optional":false,"type":"uint32"},{"max":255,"min":0,"name":"agenda","optional":false,"type":"uint8"},{"max":80,"name":"titulo","optional":false,"type":"text"}],"fixed":false,"name":"itens","optional":false,"type":"list"}],"role":2,"timeout":10000,"to":1},{"from":1,"name":"agenda.salvar","once":false,"params":[{"max":2,"min":0,"name":"i","optional":true,"type":"uint8"},{"max":1000,"name":"link","optional":false,"type":"text"},{"name":"cor","optional":true,"type":"enum","values":["azul","verde","rosa","laranja","roxo"]}],"reads":false,"refuse":["link_invalido","cheia"],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"agenda.remover","once":false,"params":[{"max":2,"min":0,"name":"i","optional":false,"type":"uint8"}],"reads":false,"refuse":["sem_link"],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"agenda.colorir","once":false,"params":[{"max":2,"min":0,"name":"i","optional":false,"type":"uint8"},{"name":"cor","optional":false,"type":"enum","values":["azul","verde","rosa","laranja","roxo"]}],"reads":false,"refuse":[],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"alarme.salvar","once":false,"params":[{"max":65535,"min":0,"name":"id","optional":true,"type":"uint16"},{"max":1439,"min":0,"name":"min","optional":false,"type":"uint16"},{"max":127,"min":1,"name":"dias","optional":false,"type":"uint8"},{"name":"on","optional":false,"type":"bool"},{"max":180,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"]},{"max":100,"min":0,"name":"volume","optional":true,"type":"uint8"},{"max":100,"min":5,"name":"brilho","optional":true,"type":"uint8"}],"reads":false,"refuse":["cheio","nao_existe","texto_invalido"],"returns":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"}],"role":1,"timeout":10000,"to":1},{"from":3,"name":"alarme.remover","once":false,"params":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"}],"reads":false,"refuse":["nao_existe"],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"alarme.testar","once":false,"params":[{"max":180,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"]},{"max":100,"min":0,"name":"volume","optional":true,"type":"uint8"},{"max":100,"min":5,"name":"brilho","optional":true,"type":"uint8"}],"reads":false,"refuse":[],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"som.testar","once":false,"params":[{"name":"som","optional":true,"type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"]},{"max":100,"min":0,"name":"volume","optional":true,"type":"uint8"}],"reads":false,"refuse":[],"returns":[],"role":1,"timeout":10000,"to":1},{"from":3,"name":"brilho_previa","once":false,"params":[{"max":100,"min":5,"name":"valor","optional":false,"type":"uint8"}],"reads":false,"refuse":[],"returns":[],"role":1,"timeout":10000,"to":1}],"fields":[{"max":15,"name":"v","set":0,"to":1,"type":"text","urgent":false},{"name":"relogio","set":0,"to":1,"type":"bool","urgent":true},{"name":"agora","set":0,"to":1,"type":"countup","urgent":false},{"name":"agenda.estado","set":0,"to":1,"type":"enum","urgent":true,"values":["sem_link","esperando","baixando","ok","erro"]},{"max":23,"name":"agenda.erro","set":0,"to":1,"type":"text","urgent":false},{"max":4294967295,"min":0,"name":"agenda.sinc","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":false},{"max":65535,"min":0,"name":"agenda.eventos","set":0,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"max":65535,"min":0,"name":"agenda.ocultas","set":0,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"max":65535,"min":0,"name":"agenda.nao_suportadas","set":0,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"count":3,"fields":[{"name":"tem","optional":false,"type":"bool"},{"name":"cor","optional":false,"type":"enum","values":["azul","verde","rosa","laranja","roxo"]},{"name":"estado","optional":false,"type":"enum","values":["sem_link","esperando","baixando","ok","erro"]},{"max":23,"name":"erro","optional":false,"type":"text"},{"max":4294967295,"min":0,"name":"sinc","optional":false,"type":"uint32"},{"max":65535,"min":0,"name":"n","optional":false,"type":"uint16"}],"fixed":true,"name":"agendas","set":0,"to":1,"type":"list","urgent":false},{"from":3,"max":60,"min":0,"name":"ajustes.alerta","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"name":"ajustes.led","set":1,"to":1,"type":"bool","urgent":true},{"from":3,"max":127,"min":0,"name":"ajustes.dias","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"max":1440,"min":0,"name":"ajustes.inicio","set":1,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"from":3,"max":1440,"min":0,"name":"ajustes.fim","set":1,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"from":3,"max":100,"min":0,"name":"ajustes.brilho_dentro","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"max":100,"min":0,"name":"ajustes.brilho_fora","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"max":100,"min":0,"name":"ajustes.volume","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"name":"ajustes.som","set":1,"to":1,"type":"enum","urgent":true,"values":["confirmacao","pergunta","subida","bipe","sino"]},{"from":3,"max":100,"min":0,"name":"ajustes.volume_alarme","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"from":3,"name":"ajustes.som_alarme","set":1,"to":1,"type":"enum","urgent":true,"values":["confirmacao","pergunta","subida","bipe","sino"]},{"from":3,"max":100,"min":5,"name":"ajustes.brilho_alarme","set":1,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"max":255,"min":0,"name":"brilho","set":0,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"expediente","set":0,"to":1,"type":"bool","urgent":true},{"count":10,"fields":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"},{"max":1439,"min":0,"name":"min","optional":false,"type":"uint16"},{"max":127,"min":1,"name":"dias","optional":false,"type":"uint8"},{"name":"on","optional":false,"type":"bool"},{"max":180,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"enum","values":["confirmacao","pergunta","subida","bipe","sino"]},{"max":100,"min":0,"name":"volume","optional":true,"type":"uint8"},{"max":100,"min":5,"name":"brilho","optional":true,"type":"uint8"}],"fixed":false,"name":"alarmes","set":0,"to":1,"type":"list","urgent":true},{"max":4294967295,"min":0,"name":"eventos_v","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":true}],"format":2,"history":null,"name":"meetings","refuse":["horario"],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  hash 51310a20ffd94710c704c74c6d159efe2a3d770f597786ec7ae19e3f0a027a9b
+  sizes state=2086 sample=0 buffer=0
+end
+
+schema lampadas
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}]},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  canon {"actions":[{"from":3,"name":"ordenar","once":false,"params":[{"count":8,"fields":[{"max":65535,"min":1,"name":"id","optional":false,"type":"uint16"}],"fixed":false,"name":"ids","optional":false,"type":"list"}],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"ler","once":false,"params":[],"reads":true,"refuse":[],"returns":[{"max":600,"name":"nota","optional":false,"type":"text"}],"role":3,"timeout":10000,"to":1},{"name":"avisar","params":[{"max":300,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"bool"}],"to":2}],"fields":[{"count":64,"fields":[{"max":200,"min":0,"name":"intensidade","optional":false,"type":"uint8"},{"max":3,"name":"cor","optional":false,"type":"bytes"}],"fixed":true,"from":3,"name":"lampadas","set":2,"to":1,"type":"list","urgent":false},{"count":4,"fields":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"},{"max":10,"name":"nome","optional":false,"type":"text"},{"max":255,"min":0,"name":"volume","optional":true,"type":"uint8"}],"fixed":false,"name":"alarmes","set":0,"to":1,"type":"list","urgent":false},{"from":1,"max":"00004a42","min":"000020c1","name":"alvo","null":false,"set":1,"to":1,"tolerance":"00000000","type":"float","urgent":false},{"from":3,"max":32767,"min":-32767,"name":"limite","null":true,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":false}],"format":2,"history":null,"name":"lampadas","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  hash 967b621ce6afbe8cdf07074f3ffcb6c952a5fabb266cda67cae664f8f0ad9ba6
+  sizes state=451 sample=0 buffer=0
+end
+
+schema só actions
+  source {"format":2,"name":"botao","version":1,"actions":[{"name":"tocar"}]}
+  canon {"actions":[{"from":3,"name":"tocar","once":false,"params":[],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1}],"fields":[],"format":2,"history":null,"name":"botao","refuse":[],"screen":null,"version":1}
+  hash 27faae08ae7157575aa15e25cf74115ca3ad1b92e5c3d2bc56fe67e7828d8206
+  sizes state=0 sample=0 buffer=0
+end
+
+schema unidade, nome e a faixa do tipo não mudam o hash
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"graus","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator","label":"L\u00e2mpada","min":0,"max":255},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  canon {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  hash 71a87f414f90d060e28bdb2e463f19a3d430395851a8020f589f63783ce9b652
+  sizes state=4 sample=2 buffer=512
+end
+
+schema memória no limite do pacote em bytes
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}],"history":{"every":"1min","send":{"bytes":4000},"buffer":"8064B"}}
+  canon {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":8064,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":{"bytes":4000,"samples":0,"time":0}},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  hash d54d549cc990418e19d66095d4b4c03f78a2dd28dc18d3474641a16c498338cc
+  sizes state=4 sample=2 buffer=8064
+end
+
+schema formato 1
+  source {"format":1,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_format
+end
+
+schema chave desconhecida
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}],"extra":1}
+  refuse unknown_key
+end
+
+schema scale é do formato 1
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true,"scale":10},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse unknown_key
+end
+
+schema sem decimais
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_decimals
+end
+
+schema urgente não é de parâmetro
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s","urgent":true}],"refuse":["sem_energia"]}]}
+  refuse unknown_key
+end
+
+schema unidade em bool
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool","unit":"s"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse option_not_allowed
+end
+
+schema faixa quase inteira
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint32","set":"operator","max":3000000.5},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_max
+end
+
+schema opcional e vazio juntos
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}]},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true},{"name":"x","type":"float","optional":true,"null":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse option_not_allowed
+end
+
+schema papel que não é texto
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":["owner"],"params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_role
+end
+
+schema nome reservado na raiz
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"loop","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse reserved_name
+end
+
+schema grupo reservado
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"on.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse reserved_name
+end
+
+schema then quebraria o await
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"then","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse reserved_name
+end
+
+schema constructor é do JavaScript
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"constructor","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse reserved_name
+end
+
+schema parâmetro reservado
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"role","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse reserved_name
+end
+
+schema motivo com nome de parâmetro
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["tempo"]}]}
+  refuse repeated_name
+end
+
+schema action com nome de campo
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.aberto","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse repeated_name
+end
+
+schema action com nome de grupo
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse repeated_name
+end
+
+schema mínimo acima do máximo
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":200,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_min
+end
+
+schema faixa fora do tipo
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":70000,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_max
+end
+
+schema faixa com casa a mais
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true,"max":10.25},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_max
+end
+
+schema contagem não se pede
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"countdown","set":"operator"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse set_type
+end
+
+schema vazio sem set
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true,"null":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse option_not_allowed
+end
+
+schema motivos na raiz sem set
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}],"refuse":["x"]}
+  refuse option_not_allowed
+end
+
+schema action só do front não tem papel
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse option_not_allowed
+end
+
+schema papel desconhecido
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"admin","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}]}
+  refuse bad_role
+end
+
+schema prazo de 11 min
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"],"timeout":"11min"}]}
+  refuse bad_timeout
+end
+
+schema once que só lê
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"],"once":true,"reads":true}]}
+  refuse once_reads
+end
+
+schema history sem campo
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C"},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}],"history":{}}
+  refuse history_mismatch
+end
+
+schema memória pequena
+  source {"format":2,"name":"casa","version":1,"fields":[{"name":"temperatura","type":"decimal","decimals":1,"unit":"\u00b0C","history":true},{"name":"lampada.intensidade","type":"uint8","set":"operator"},{"name":"portao.aberto","type":"bool"}],"actions":[{"name":"portao.abrir","to":["board","front"],"role":"operator","params":[{"name":"tempo","type":"uint16","min":1,"max":120,"unit":"s"}],"refuse":["sem_energia"]}],"history":{"every":"1s","buffer":"256B"}}
+  refuse buffer_small
+end
+
+schema lista no histórico
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}],"history":true},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse history_type
+end
+
+schema lista variável não se muda direto
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}]},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true}],"set":"operator"},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse set_type
+end
+
+schema size e max juntos
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}],"max":3},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse bad_list
+end
+
+schema lista dentro de lista
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3},{"name":"x","type":"list","size":2,"fields":[]}]},{"name":"alarmes","type":"list","max":4,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":10},{"name":"volume","type":"uint8","optional":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse type_not_here
+end
+
+schema lista que não cabe
+  source {"format":2,"name":"lampadas","version":1,"fields":[{"name":"lampadas","type":"list","size":64,"set":"operator","fields":[{"name":"intensidade","type":"uint8","max":200},{"name":"cor","type":"bytes","max":3}]},{"name":"alarmes","type":"list","max":255,"fields":[{"name":"id","type":"uint16"},{"name":"nome","type":"text","max":40},{"name":"volume","type":"uint8","optional":true}]},{"name":"alvo","type":"float","min":-10,"max":50.5,"set":"owner","from":["people"]},{"name":"limite","type":"decimal","decimals":1,"null":true,"set":"operator"}],"actions":[{"name":"ordenar","params":[{"name":"ids","type":"list","max":8,"fields":[{"name":"id","type":"uint16","min":1}]}]},{"name":"ler","reads":true,"role":"reader","returns":[{"name":"nota","type":"text","max":600}]},{"name":"avisar","to":["front"],"params":[{"name":"texto","type":"text","max":300},{"name":"som","type":"bool","optional":true}]}]}
+  refuse screen_large
+end
+
+schema vazio
+  source {"format":2,"name":"casa","version":1}
+  refuse empty
+end
+
+reader a casa: completo, mudança, nada mudou, amostra
+  schema casa
+  read d50100090071a87f41070000001e00eb007d01
+  expect whole {"temperatura":23.5,"lampada.intensidade":125,"portao.aberto":true}
+  read d101000a0001ec00
+  expect changed {"temperatura":23.6,"lampada.intensidade":125,"portao.aberto":true}
+  read d101000a00
+  expect same {"temperatura":23.6,"lampada.intensidade":125,"portao.aberto":true}
+  read d301000000f40100000200ec0001000b00060000
+  expect changed {"temperatura":23.6,"lampada.intensidade":0,"portao.aberto":false}
+  read d101000a0001ec00
+  expect missed
+  read d50100090071a87f41070000001e00eb007d01
+  expect whole {"temperatura":23.5,"lampada.intensidade":125,"portao.aberto":true}
+end
+
+reader só actions: o completo sem valores, pela partida
+  schema só actions
+  read d50100030027faae08090000001e00
+  expect whole {}
+  read d50100030027faae08090000001e0000
+  expect refused
+end
+
+reader listas: só a 56, um a menos, um a mais, todas
+  schema lampadas
+  read d501000000967b621c070000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200010001610102000162090000a4410080
+  expect whole {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":1,"nome":"a","volume":null},{"id":2,"nome":"b","volume":9}],"alvo":20.5,"limite":null}
+  read d1010001000101387d0300ff0000
+  expect changed {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":1,"nome":"a","volume":null},{"id":2,"nome":"b","volume":9}],"alvo":20.5,"limite":null}
+  read d1010002000201ff010200016209
+  expect changed {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":2,"nome":"b","volume":9}],"alvo":20.5,"limite":null}
+  read d101000300020201010103000661c3a7c3a36f00
+  expect changed {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":2,"nome":"b","volume":9},{"id":3,"nome":"a\u00e7\u00e3o","volume":0}],"alvo":20.5,"limite":null}
+  read d10100040001ff090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203090300010203
+  expect changed {"lampadas":[{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"},{"intensidade":9,"cor":"010203"}],"alarmes":[{"id":2,"nome":"b","volume":9},{"id":3,"nome":"a\u00e7\u00e3o","volume":0}],"alvo":20.5,"limite":null}
+end
+
+reader lista estragada não muda nada
+  schema lampadas
+  read d501000000967b621c070000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200010001610102000162090000a4410080
+  expect whole {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":1,"nome":"a","volume":null},{"id":2,"nome":"b","volume":9}],"alvo":20.5,"limite":null}
+  read d1010001000101387d0300ff00
+  expect refused
+  read d1010001000101407d0300ff0000
+  expect refused
+  read d1010001000101387d0300ff0000
+  expect changed {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":1,"nome":"a","volume":null},{"id":2,"nome":"b","volume":9}],"alvo":20.5,"limite":null}
+end
+
+reader lista que só encurta: nenhum item na mensagem
+  schema lampadas
+  read d501000000967b621c070000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0300ff0000000000000000000000000000000000000000000000030102000162090103000661c3a7c3a36f000104000163010000a4410080
+  expect whole {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":2,"nome":"b","volume":9},{"id":3,"nome":"a\u00e7\u00e3o","volume":0},{"id":4,"nome":"c","volume":1}],"alvo":20.5,"limite":null}
+  read d101000100020200
+  expect changed {"lampadas":[{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":125,"cor":"ff0000"},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""},{"intensidade":0,"cor":""}],"alarmes":[{"id":2,"nome":"b","volume":9},{"id":3,"nome":"a\u00e7\u00e3o","volume":0}],"alvo":20.5,"limite":null}
+end
+
+request a intensidade para 125
+  schema casa
+  write {"set":{"lampada.intensidade":125}}
+  who role=2 from=1 boot=7
+  bytes e071a87f41017d
+  handler {"set":{"lampada.intensidade":125}}
+end
+
+request leitor não muda
+  schema casa
+  write {"set":{"lampada.intensidade":1}}
+  who role=3 from=1 boot=7
+  bytes e071a87f410101
+  reply e206
+end
+
+request abrir por 5 s
+  schema casa
+  write {"action":"portao.abrir","params":{"tempo":5}}
+  who role=2 from=1 boot=7
+  bytes e171a87f41000500
+  handler {"action":"portao.abrir","params":{"tempo":5}}
+end
+
+request abrir por 121 s
+  schema casa
+  write {"action":"portao.abrir","params":{"tempo":121}}
+  who role=2 from=1 boot=7
+  bytes e171a87f41007900
+  reply e20200
+end
+
+request esquema de outra compilação
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e100000000000500
+  reply e203010071a87f41
+end
+
+request action que não existe
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e171a87f41090500
+  reply e204
+end
+
+request cortada
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e171a87f410005
+  reply e202ff
+end
+
+request byte a mais
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e171a87f4100050000
+  reply e202ff
+end
+
+request mudança vazia
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e071a87f4100
+  reply e202ff
+end
+
+request bit de campo que não existe
+  schema casa
+  who role=2 from=1 boot=7
+  bytes e071a87f4102
+  reply e202ff
+end
+
+request dois limites do HeatLatch, juntos
+  schema heatlatch
+  write {"set":{"cool.on_at":28.5,"cool.off_at":27}}
+  who role=2 from=1 boot=7
+  bytes e0a6ddb02006001d010e01
+  handler {"set":{"cool.on_at":28.5,"cool.off_at":27.0}}
+end
+
+request limite vazio é recusado
+  schema heatlatch
+  write {"set":{"cool.on_at":null}}
+  who role=2 from=1 boot=7
+  bytes e0a6ddb02002000080
+  reply e20201
+end
+
+request limite fora da faixa
+  schema heatlatch
+  write {"set":{"cool.off_at":27,"heat.on_at":121}}
+  who role=2 from=1 boot=7
+  bytes e0a6ddb02044000e01ba04
+  reply e20206
+end
+
+request vazio aceito com null
+  schema lampadas
+  write {"set":{"limite":null}}
+  who role=2 from=1 boot=7
+  bytes e0967b621c040080
+  handler {"set":{"limite":null}}
+end
+
+request float fora da faixa
+  schema lampadas
+  write {"set":{"alvo":50.75}}
+  who role=1 from=1 boot=7
+  bytes e0967b621c0200004b42
+  reply e20201
+end
+
+request float sem número
+  schema lampadas
+  write {"set":{"alvo":null}}
+  who role=1 from=1 boot=7
+  bytes e0967b621c020000c07f
+  reply e20201
+end
+
+request float infinito
+  schema lampadas
+  who role=1 from=1 boot=7
+  bytes e0967b621c020000807f
+  reply e20201
+end
+
+request sessão sem papel não pode nada
+  schema lampadas
+  who role=0 from=1 boot=7
+  bytes e0967b621c040a00
+  reply e206
+end
+
+request só pessoas: a API não
+  schema lampadas
+  write {"set":{"alvo":20}}
+  who role=1 from=2 boot=7
+  bytes e0967b621c020000a041
+  reply e206
+end
+
+request um campo proibido recusa os dois
+  schema lampadas
+  write {"set":{"alvo":20,"limite":1}}
+  who role=2 from=1 boot=7
+  bytes e0967b621c060000a0410a00
+  reply e206
+end
+
+request lâmpada 56, só a intensidade
+  schema lampadas
+  write {"set":{"lampadas":{"56":{"intensidade":125}}}}
+  who role=2 from=1 boot=7
+  bytes e0967b621c010138017d
+  handler {"set":{"lampadas":{"56":{"intensidade":125}}}}
+end
+
+request item fora da faixa
+  schema lampadas
+  write {"set":{"lampadas":{"3":{"intensidade":201}}}}
+  who role=2 from=1 boot=7
+  bytes e0967b621c01010301c9
+  reply e20200
+end
+
+request posições fora de ordem
+  schema lampadas
+  who role=2 from=1 boot=7
+  bytes e0967b621c0102020101010102
+  reply e202ff
+end
+
+request posição que não existe
+  schema lampadas
+  who role=2 from=1 boot=7
+  bytes e0967b621c0101400101
+  reply e202ff
+end
+
+request lista como parâmetro
+  schema lampadas
+  write {"action":"ordenar","params":{"ids":[{"id":3},{"id":1}]}}
+  who role=2 from=1 boot=7
+  bytes e1967b621c000203000100
+  handler {"action":"ordenar","params":{"ids":[{"id":3},{"id":1}]}}
+end
+
+request lista vazia
+  schema lampadas
+  write {"action":"ordenar","params":{"ids":[]}}
+  who role=2 from=1 boot=7
+  bytes e1967b621c0000
+  handler {"action":"ordenar","params":{"ids":[]}}
+end
+
+request item da lista fora da faixa
+  schema lampadas
+  write {"action":"ordenar","params":{"ids":[{"id":3},{"id":0}]}}
+  who role=2 from=1 boot=7
+  bytes e1967b621c000203000000
+  reply e20200
+end
+
+request leitor pode ler
+  schema lampadas
+  write {"action":"ler","params":{}}
+  who role=3 from=1 boot=7
+  bytes e1967b621c01
+  handler {"action":"ler","params":{}}
+end
+
+request action só do front
+  schema lampadas
+  who role=2 from=1 boot=7
+  bytes e1967b621c0200010078
+  reply e204
+end
+
+request once na mesma partida
+  schema gatepulse
+  write {"action":"gate.open","params":{},"id":"9f2c4be07a1d3355","boot":7}
+  who role=2 from=1 boot=7
+  bytes e1dd314d6b029f2c4be07a1d335507000000
+  handler {"action":"gate.open","id":"9f2c4be07a1d3355","boot":7,"params":{}}
+end
+
+request once depois de um reinício
+  schema gatepulse
+  write {"action":"gate.open","params":{},"id":"9f2c4be07a1d3355","boot":6}
+  who role=2 from=1 boot=7
+  bytes e1dd314d6b029f2c4be07a1d335506000000
+  reply e20a07000000
+end
+
+request operador não atualiza
+  schema gatepulse
+  write {"action":"update.install","params":{}}
+  who role=2 from=1 boot=7
+  bytes e1dd314d6b05
+  reply e206
+end
+
+request opcionais ausentes
+  schema meetings
+  write {"action":"alarme.salvar","params":{"id":null,"min":480,"dias":62,"on":true,"texto":"Acordar","som":null,"volume":null,"brilho":null}}
+  who role=1 from=1 boot=7
+  bytes e151310a200500e0013e010741636f72646172
+  handler {"action":"alarme.salvar","params":{"id":null,"min":480,"dias":62,"on":true,"texto":"Acordar","som":null,"volume":null,"brilho":null}}
+end
+
+request opcionais presentes
+  schema meetings
+  write {"action":"alarme.salvar","params":{"id":3,"min":480,"dias":62,"on":true,"texto":"Acordar","som":"sino","volume":80,"brilho":null}}
+  who role=1 from=1 boot=7
+  bytes e151310a2005070300e0013e010741636f726461720450
+  handler {"action":"alarme.salvar","params":{"id":3,"min":480,"dias":62,"on":true,"texto":"Acordar","som":"sino","volume":80,"brilho":null}}
+end
+
+request texto acima de 254 B
+  schema meetings
+  write {"action":"agenda.salvar","params":{"i":null,"link":"https://exemplo.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cor":"rosa"}}
+  who role=1 from=1 boot=7
+  bytes e151310a2002022c0168747470733a2f2f6578656d706c6f2e636f6d2f6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616102
+  handler {"action":"agenda.salvar","params":{"i":null,"link":"https://exemplo.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cor":"rosa"}}
+end
+
+request a action só de pessoas, pela API
+  schema meetings
+  write {"action":"agenda.salvar","params":{"i":1,"link":"https://exemplo.com/a.ics","cor":null}}
+  who role=1 from=2 boot=7
+  bytes e151310a20020101190068747470733a2f2f6578656d706c6f2e636f6d2f612e696373
+  reply e206
+end
+
+request bit de opcional que não existe
+  schema meetings
+  who role=1 from=1 boot=7
+  bytes e151310a20028101190068747470733a2f2f6578656d706c6f2e636f6d2f612e696373
+  reply e202ff
+end
+
+request zero no meio do texto
+  schema meetings
+  who role=1 from=1 boot=7
+  bytes e151310a200700026100
+  reply e202ff
+end
+
+request opcional fora da faixa
+  schema meetings
+  write {"action":"som.testar","params":{"som":null,"volume":101}}
+  who role=1 from=1 boot=7
+  bytes e151310a20080265
+  reply e20201
+end
+
+emit o botão abriu o portão
+  schema casa
+  write {"action":"portao.abrir","params":{"tempo":5}}
+  bytes e371a87f41000500
+end
+
+emit com opcional ausente
+  schema lampadas
+  write {"action":"avisar","params":{"texto":"Ol\u00e1","som":null}}
+  bytes e3967b621c020004004f6cc3a1
+end
+
+reply o id do alarme novo
+  schema meetings
+  action alarme.salvar
+  values {"id":4}
+  bytes e2000400
+end
+
+reply uma página de eventos
+  schema meetings
+  action eventos.ler
+  values {"total":2,"itens":[{"inicio":1798550400,"fim":1798554000,"agenda":0,"titulo":"Reuni\u00e3o"},{"inicio":1798560000,"fim":1798563600,"agenda":2,"titulo":""}]}
+  bytes e20002000280b3336b90c1336b00085265756e69c3a36f00d9336b10e7336b0200
+end
+
+reply texto longo na resposta
+  schema lampadas
+  action ler
+  values {"nota":"\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"}
+  bytes e2009001c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9
+end
+
+compat HeatLatch do formato 1 para o 2
+  old {"fields":[{"name":"temperature","null":true,"scale":100,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"name":"sensor","to":1,"type":"enum","urgent":true,"values":["reading","ok","fault"]},{"name":"sensor_errors","to":1,"tolerance":0,"type":"uint32","urgent":false},{"name":"cool.enabled","to":1,"type":"bool","urgent":true},{"name":"cool.on_at","null":false,"scale":10,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"name":"cool.off_at","null":false,"scale":10,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"name":"cool.min_off_s","to":1,"tolerance":0,"type":"uint16","urgent":true},{"name":"cool.on_if_sensor_fails","to":1,"type":"bool","urgent":true},{"name":"cool.state","to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"cool.relay","to":3,"type":"bool","urgent":true},{"name":"cool.wait_s","to":1,"type":"countdown","urgent":false},{"name":"heat.enabled","to":1,"type":"bool","urgent":true},{"name":"heat.on_at","null":false,"scale":10,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"name":"heat.off_at","null":false,"scale":10,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"name":"heat.min_off_s","to":1,"tolerance":0,"type":"uint16","urgent":true},{"name":"heat.on_if_sensor_fails","to":1,"type":"bool","urgent":true},{"name":"heat.state","to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"heat.relay","to":3,"type":"bool","urgent":true},{"name":"heat.wait_s","to":1,"type":"countdown","urgent":false},{"name":"wifi_rssi","to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","to":1,"type":"ipv4","urgent":false},{"name":"uptime_s","to":1,"type":"countup","urgent":false},{"max":32,"name":"reset_reason","to":1,"type":"text","urgent":false},{"max":63,"name":"reset_detail","to":1,"type":"text","urgent":false},{"name":"heap","to":1,"tolerance":1024,"type":"uint32","urgent":false}],"format":1,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":{"bytes":0,"samples":0,"time":300000}},"name":"heatlatch","screen":{"alive":10000,"every":5000,"idle":0,"whole":60000},"version":2}
+  new {"actions":[],"fields":[{"max":32767,"min":-32767,"name":"temperature","null":false,"scale":100,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"name":"sensor","set":0,"to":1,"type":"enum","urgent":true,"values":["reading","ok","fault"]},{"max":4294967295,"min":0,"name":"sensor_errors","set":0,"to":1,"tolerance":0,"type":"uint32","urgent":false},{"from":3,"name":"cool.enabled","set":2,"to":1,"type":"bool","urgent":true},{"from":3,"max":1200,"min":-500,"name":"cool.on_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":1200,"min":-500,"name":"cool.off_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":3600,"min":0,"name":"cool.min_off_s","set":2,"to":1,"tolerance":0,"type":"uint16","urgent":true},{"from":3,"name":"cool.on_if_sensor_fails","set":2,"to":1,"type":"bool","urgent":true},{"name":"cool.state","set":0,"to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"cool.relay","set":0,"to":3,"type":"bool","urgent":true},{"name":"cool.wait_s","set":0,"to":1,"type":"countdown","urgent":false},{"from":3,"name":"heat.enabled","set":2,"to":1,"type":"bool","urgent":true},{"from":3,"max":1200,"min":-500,"name":"heat.on_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":1200,"min":-500,"name":"heat.off_at","null":false,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":true},{"from":3,"max":3600,"min":0,"name":"heat.min_off_s","set":2,"to":1,"tolerance":0,"type":"uint16","urgent":true},{"from":3,"name":"heat.on_if_sensor_fails","set":2,"to":1,"type":"bool","urgent":true},{"name":"heat.state","set":0,"to":1,"type":"enum","urgent":true,"values":["disabled","off","waiting","on"]},{"name":"heat.relay","set":0,"to":3,"type":"bool","urgent":true},{"name":"heat.wait_s","set":0,"to":1,"type":"countdown","urgent":false},{"max":127,"min":-128,"name":"wifi_rssi","set":0,"to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","set":0,"to":1,"type":"ipv4","urgent":false},{"name":"uptime_s","set":0,"to":1,"type":"countup","urgent":false},{"max":32,"name":"reset_reason","set":0,"to":1,"type":"text","urgent":false},{"max":63,"name":"reset_detail","set":0,"to":1,"type":"text","urgent":false},{"max":4294967295,"min":0,"name":"heap","set":0,"to":1,"tolerance":1024,"type":"uint32","urgent":false}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":{"bytes":0,"samples":0,"time":300000}},"name":"heatlatch","refuse":["cool_gap","cool_order","heat_gap","heat_order","overlap","both_on_fault"],"screen":{"alive":10000,"every":5000,"idle":0,"whole":60000},"version":3}
+  expect ok
+end
+
+compat ordem e faixa podem mudar
+  old {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  new {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":60,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  expect ok
+end
+
+compat tipo de campo não
+  old {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  new {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":65535,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint16","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  expect incompatible
+end
+
+compat tipo de parâmetro não
+  old {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint16"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  new {"actions":[{"from":3,"name":"portao.abrir","once":false,"params":[{"max":120,"min":1,"name":"tempo","optional":false,"type":"uint8"}],"reads":false,"refuse":["sem_energia"],"returns":[],"role":2,"timeout":10000,"to":3}],"fields":[{"max":32767,"min":-32767,"name":"temperatura","null":false,"scale":10,"set":0,"to":3,"tolerance":0,"type":"decimal","urgent":false},{"from":3,"max":255,"min":0,"name":"lampada.intensidade","set":2,"to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"portao.aberto","set":0,"to":1,"type":"bool","urgent":true}],"format":2,"history":{"buffer":512,"every":60000,"guest":"none","keep":2592000000,"live":true,"send":null},"name":"casa","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  expect incompatible
+end
+
+compat lista fixa não vira variável
+  old {"actions":[{"from":3,"name":"ordenar","once":false,"params":[{"count":8,"fields":[{"max":65535,"min":1,"name":"id","optional":false,"type":"uint16"}],"fixed":false,"name":"ids","optional":false,"type":"list"}],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"ler","once":false,"params":[],"reads":true,"refuse":[],"returns":[{"max":600,"name":"nota","optional":false,"type":"text"}],"role":3,"timeout":10000,"to":1},{"name":"avisar","params":[{"max":300,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"bool"}],"to":2}],"fields":[{"count":64,"fields":[{"max":200,"min":0,"name":"intensidade","optional":false,"type":"uint8"},{"max":3,"name":"cor","optional":false,"type":"bytes"}],"fixed":true,"from":3,"name":"lampadas","set":2,"to":1,"type":"list","urgent":false},{"count":4,"fields":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"},{"max":10,"name":"nome","optional":false,"type":"text"},{"max":255,"min":0,"name":"volume","optional":true,"type":"uint8"}],"fixed":false,"name":"alarmes","set":0,"to":1,"type":"list","urgent":false},{"from":1,"max":"00004a42","min":"000020c1","name":"alvo","null":false,"set":1,"to":1,"tolerance":"00000000","type":"float","urgent":false},{"from":3,"max":32767,"min":-32767,"name":"limite","null":true,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":false}],"format":2,"history":null,"name":"lampadas","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":1}
+  new {"actions":[{"from":3,"name":"ordenar","once":false,"params":[{"count":8,"fields":[{"max":65535,"min":1,"name":"id","optional":false,"type":"uint16"}],"fixed":false,"name":"ids","optional":false,"type":"list"}],"reads":false,"refuse":[],"returns":[],"role":2,"timeout":10000,"to":1},{"from":3,"name":"ler","once":false,"params":[],"reads":true,"refuse":[],"returns":[{"max":600,"name":"nota","optional":false,"type":"text"}],"role":3,"timeout":10000,"to":1},{"name":"avisar","params":[{"max":300,"name":"texto","optional":false,"type":"text"},{"name":"som","optional":true,"type":"bool"}],"to":2}],"fields":[{"count":64,"fields":[{"max":200,"min":0,"name":"intensidade","optional":false,"type":"uint8"},{"max":3,"name":"cor","optional":false,"type":"bytes"}],"fixed":false,"name":"lampadas","set":0,"to":1,"type":"list","urgent":false},{"count":4,"fields":[{"max":65535,"min":0,"name":"id","optional":false,"type":"uint16"},{"max":10,"name":"nome","optional":false,"type":"text"},{"max":255,"min":0,"name":"volume","optional":true,"type":"uint8"}],"fixed":false,"name":"alarmes","set":0,"to":1,"type":"list","urgent":false},{"from":1,"max":"00004a42","min":"000020c1","name":"alvo","null":false,"set":1,"to":1,"tolerance":"00000000","type":"float","urgent":false},{"from":3,"max":32767,"min":-32767,"name":"limite","null":true,"scale":10,"set":2,"to":1,"tolerance":0,"type":"decimal","urgent":false}],"format":2,"history":null,"name":"lampadas","refuse":[],"screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  expect incompatible
+end
+

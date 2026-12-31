@@ -17,7 +17,7 @@
  * - The text of the PSK (§13i.5): Crockford base32 of PSK ‖ SHA-256(PSK)[0..2], 55 characters in 11 groups of 5.
  * - The tunnel (P79 §6.2): between the lib's port and the relay's WebSocket. It holds the WELCOME until the handshake,
  *   rewrites its limits, encrypts the lib's DATA and decrypts the device's, maps the ids, and redoes the handshake when
- *   the presence comes back.
+ *   the presence comes back, or when the lib asks for the whole state (`WANT_STATE`), which the cloud does not have here.
  *
  * Everything the engine gives (crypto, fetch, WebSocket) can be injected, for the tests in Node.
  */
@@ -329,7 +329,7 @@ const NONCE_MAX = (1n << 64n) - 1n;
 
 // the flags of the header (§3.1) and the frame types of the browser leg (§12.1)
 const F_MORE = 0x01, F_ACK_REQ = 0x02, F_TEXT = 0x04, F_E2E = 0x08, F_STATE = 0x10, F_REQUEST = 0x20, F_REPLY = 0x40;
-const T_DATA = 0x20, T_ACK = 0x21, T_WELCOME = 0x70, T_EVENT = 0x71, T_TOKEN = 0x72, T_PING = 0x73, T_ERROR = 0x7f;
+const T_DATA = 0x20, T_ACK = 0x21, T_WELCOME = 0x70, T_EVENT = 0x71, T_TOKEN = 0x72, T_PING = 0x73, T_WANT = 0x76, T_ERROR = 0x7f;
 
 /** The MSG: 4 ‖ n (u64 LE) ‖ AES-256-GCM(iflags ‖ data), the AD the REQUEST and REPLY bits of the header's flags. */
 export async function sealMsg(key: Bytes | CryptoKey, n: bigint, flags: number, iflags: number, data: Uint8Array, crypto?: CryptoLike): Promise<Bytes> {
@@ -600,6 +600,10 @@ export interface TunnelOptions {
   handshakeMs?: number;
   /** The token's renewal (240 s, as the lib's). */
   renewMs?: number;
+  /** Between two handshakes for a lost state (10 s; doubles, up to 32 times it, while no whole state comes). */
+  wantMs?: number;
+  /** How long a request with no answer yet holds such a handshake (30 s). */
+  busyMs?: number;
 }
 
 /** What the lib may send in a clear DATA. */
@@ -609,6 +613,8 @@ const FROM_LIB = F_TEXT | F_ACK_REQ | F_REQUEST;
 const LIB_MAX_FRAME = 65535;
 /** The lib's DATA kept while a handshake runs, and the ids kept for the ACK, ERROR and REPLY. */
 const QUEUE_MAX = 64;
+/** The most the wait between two handshakes for a lost state grows, in times the first. */
+const WANT_GROWS = 32;
 const IDS_MAX = 4096;
 
 const isMsg = (m: unknown, keys: string[]): m is Record<string, unknown> =>
@@ -643,6 +649,12 @@ export class VaultTunnel {
   #asm: { id: number; flags: number; parts: Bytes[] } | null = null;
   #rcv = new VaultRx();
   #timers = new Set<ReturnType<typeof setTimeout>>();
+  /** The wire ids of the requests with no answer yet, and since when. */
+  #asked = new Map<number, number>();
+  /** When the next one may be, and how many times `wantMs` comes after it. Not of the channel: opening another does not
+   * give the page more of them. */
+  #wantAt = 0;
+  #wantTimes = 1;
   /** DATA dropped for coming in clear from a device in the vault mode (the tests read it). */
   droppedClear = 0;
 
@@ -729,6 +741,7 @@ export class VaultTunnel {
     this.#rx = k?.[1] ?? null;
     this.#txN = 0n;
     this.#rxLast = null;
+    this.#asked.clear();
     if (this.#phase !== "dead" || k) this.#phase = k ? "ready" : "idle";
   }
 
@@ -794,9 +807,14 @@ export class VaultTunnel {
     return id;
   }
 
-  async #handshake(): Promise<void> {
+  /** With `again`, the board still has the session: what it sealed before it hears the HS1 is on the way, and comes before the
+   * HS2. The key of before stays to read that, with its count of what was read; it seals nothing more, and the HS2 ends it. */
+  async #handshake(again = false): Promise<void> {
+    const [rx, last] = again ? [this.#rx, this.#rxLast] : [null, null];
     this.#keys(null);
     if (this.#phase === "dead") return;
+    this.#rx = rx;
+    this.#rxLast = last;
     this.#phase = "hs";
     const o = this.#o;
     const init = new Initiator({ prologue: concat(PROLOGUE_MAGIC, o.device), psk: o.psk, s: o.user, crypto: this.#c, ...(o.ephemeral ? { e: await o.ephemeral() } : {}) });
@@ -805,6 +823,19 @@ export class VaultTunnel {
     this.#at(o.handshakeMs ?? 10_000, () => {
       if (this.#init === init && this.#phase === "hs") this.#fail("timeout");
     });
+  }
+
+  /** The lib lost a message of the state and may not ask the board (a reader): the board says the whole state to who comes in,
+   * so the page comes in again, with a new handshake in the same channel. Nothing of it goes to the cloud but the handshake.
+   * Not while a request waits for its answer, which the board drops with the old session. What is not done now is asked
+   * again by the lib (every 3 s, until the whole state comes). */
+  async #want(): Promise<void> {
+    const now = performance.now();
+    if (this.#phase !== "ready" || now < this.#wantAt) return;
+    for (const at of this.#asked.values()) if (now - at < (this.#o.busyMs ?? 30_000)) return;
+    this.#wantAt = now + (this.#o.wantMs ?? 10_000) * this.#wantTimes;
+    this.#wantTimes = Math.min(WANT_GROWS, this.#wantTimes * 2);
+    await this.#handshake(true);
   }
 
   /** The tunnel gives up: the portal hears why, and the lib's channel closes (4403 stops it; 1006 dials again). */
@@ -870,6 +901,7 @@ export class VaultTunnel {
       }
     }
     if (h.type === T_ACK || h.type === T_ERROR) {
+      if (h.type === T_ERROR) this.#asked.delete(h.id);
       if (this.#hs.has(h.id)) {
         const code = h.type === T_ERROR ? uint(new Map(tlvs(b.subarray(8)) ?? []).get(0x72)) : undefined;
         if (code === 4400 && h.id === this.#hs1 && this.#phase === "hs") this.#fail("no_vault");
@@ -892,14 +924,19 @@ export class VaultTunnel {
     const env = o.data;
     if (env[0] === K_HS2 && this.#phase === "hs" && this.#init) await this.#hs2(this.#init, env.slice(1));
     else if (env[0] === K_ALERT && env.length === 2) {
-      if (env[1] === 1) this.#fail("psk");
+      // before the HS2 it is not of the PSK, which only the HS3 proves: a board with no room to answer. The portal keeps the
+      // user's key, and the lib dials again
+      if (env[1] === 1) this.#fail(this.#phase === "hs" ? "timeout" : "psk");
       else if (env[1] === 2) this.#fail("access");
-      else if (env[1] === 3 && this.#phase !== "idle") await this.#handshake();
-    } else if (env[0] === K_MSG && this.#phase === "ready" && this.#rx) {
+      // with a handshake in course it answers what went before the HS1: another one would lose the HS2 on the way
+      else if (env[1] === 3 && this.#phase === "ready") await this.#handshake();
+    } else if (env[0] === K_MSG && this.#rx) {
       const r = await openMsg(this.#rx, this.#rxLast, env, o.header.flags, this.#c);
       if ("drop" in r) return;
       this.#rxLast = r.n;
+      if (r.iflags & F_STATE) this.#wantTimes = 1;
       const reply = o.header.flags & F_REPLY;
+      if (reply) this.#asked.delete(h.id);
       const id = reply ? this.#ids.get(h.id) : h.id;
       if (id !== undefined) this.#pass(frame(T_DATA, reply | r.iflags, id, r.data));
     }
@@ -930,11 +967,17 @@ export class VaultTunnel {
     if (!this.#tx) return;
     const env = await sealMsg(this.#tx, this.#txN++, flags, flags & F_TEXT, data, this.#c);
     const id = this.#sendE2e(flags & (F_ACK_REQ | F_REQUEST), env);
+    if (flags & F_REQUEST) this.#asked.set(id, performance.now());
     this.#ids.set(id, lib);
-    if (this.#ids.size > IDS_MAX) this.#ids.delete(this.#ids.keys().next().value as number);
+    if (this.#ids.size > IDS_MAX) {
+      const old = this.#ids.keys().next().value as number;
+      this.#ids.delete(old);
+      this.#asked.delete(old);
+    }
   }
 
-  /** A frame of the lib: its clear DATA (put together when it came in pieces) goes encrypted; PING passes; the rest
+  /** A frame of the lib: its clear DATA (put together when it came in pieces) goes encrypted; PING passes; a WANT_STATE is
+   * answered here, and the relay never sees it; the rest
    * (a TOKEN, which the lib of the vault mode never sends) stays here. */
   async #page(b: Bytes): Promise<void> {
     const h = header(b);
@@ -943,6 +986,7 @@ export class VaultTunnel {
       this.#ws.send(b);
       return;
     }
+    if (h.type === T_WANT) return this.#want();
     if (h.type !== T_DATA) return;
     let data = b.slice(8);
     let a = this.#asm;

@@ -808,7 +808,7 @@ test("T2.3: a ticket refused with 429 session_limit closes with that reason, wit
   e.close();
 
   // on a reconnection (another tab took the place meanwhile): the state event says closed, with the reason, and the
-  // frame is not told (session_limit is no revocation)
+  // frame is told, for the portal to say there are too many tabs
   const { d: g, got, ch } = await framed({}, (_t, k) => (k === 0 ? { status: 200, body: { ticket: "T-9" } } : { status: 429, body: { error: "session_limit" } }));
   const states: string[] = [];
   g.on("state", (s) => states.push(`${s}:${g.closeReason}`));
@@ -817,7 +817,7 @@ test("T2.3: a ticket refused with 429 session_limit closes with that reason, wit
   await until(() => g.state === "closed", "closed by the ceiling");
   await tick(50);
   assert.deepEqual(states, ["reconnecting:null", "closed:session_limit"]);
-  assert.deepEqual(got.slice(before).filter((m) => (m as { type?: string }).type === "devui:closed"), []);
+  assert.deepEqual(got.slice(before).filter((m) => (m as { type?: string }).type === "devui:closed"), [{ type: "devui:closed", code: 4429 }]);
   ch.port1.close();
 });
 

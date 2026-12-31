@@ -129,7 +129,7 @@ test("vault-1.vec: attest/*, msg/* e psk/*", async () => {
   assert.equal(n, 23);
 });
 
-async function setup(o: { path?: X25519Path; psk?: Buffer; boardPsk?: Buffer } = {}) {
+async function setup(o: { path?: X25519Path; psk?: Buffer; boardPsk?: Buffer; wantMs?: number; busyMs?: number; handshakeMs?: number } = {}) {
   const psk = o.psk ?? randomBytes(32);
   const placa = new Placa(o.boardPsk ?? psk);
   const relay = new Relay(placa);
@@ -143,6 +143,9 @@ async function setup(o: { path?: X25519Path; psk?: Buffer; boardPsk?: Buffer } =
     dial: async () => relay,
     toLib: (m) => got.push(m),
     onFail: (w) => fails.push(w),
+    ...(o.wantMs ? { wantMs: o.wantMs } : {}),
+    ...(o.busyMs ? { busyMs: o.busyMs } : {}),
+    ...(o.handshakeMs ? { handshakeMs: o.handshakeMs } : {}),
   });
   return { placa, relay, got, fails, t };
 }
@@ -286,6 +289,261 @@ test("túnel: ALERT 3 (sem chaves) refaz o handshake, e o DATA da lib durante el
   await until(() => placa.heard.length === 1, "ouvido depois do handshake novo");
   assert.deepEqual(relay.frames().filter((f) => f.type === 0x20).map((f) => f.p[0]), [1, 3, 4, 1, 3, 4]);
   assert.equal(placa.heard[0]?.data, "dois");
+});
+
+// The lib of a reader that lost a message of the state (WANT_STATE, 0x76): the relay of the vault mode answers none.
+const WANT = () => ({ type: "devui:frame", data: fr(0x76, 0, 0) });
+const kinds = (r: Relay) => r.frames().filter((f) => f.type === 0x20).map((f) => f.p[0]);
+const hs1s = (r: Relay) => kinds(r).filter((k) => k === 1).length;
+async function aberto(o: Parameters<typeof setup>[0] = {}) {
+  const x = await setup(o);
+  x.t.fromLib({ type: "devui:open", v: 1 });
+  await tick();
+  x.relay.push(fr(0x70, 0, x.relay.id++, WELCOME(1)));
+  await until(() => x.got.length === 2, "aberto");
+  return x;
+}
+
+test("túnel: o WANT_STATE refaz o handshake no mesmo canal, com chaves novas, sem ir ao relay e sem a lib notar", async () => {
+  const { placa, relay, got, fails, t } = await aberto();
+  const antes = placa.keys;
+  const velha = placa.say("velha", 0x14); // sealed with the keys of before, and still on the way
+  let sessoes = 0;
+  placa.opened = () => {
+    sessoes++;
+    relay.push(fr(0x20, 0x08, relay.id++, placa.say("completo", 0x14)));
+  };
+  t.fromLib(WANT());
+  t.fromLib(libData(0x04, 1, "durante"));
+  await until(() => sessoes === 1 && placa.heard.length === 1, "a sessão nova, e o que a lib mandou no meio");
+  assert.deepEqual(kinds(relay), [1, 3, 1, 3, 4]);
+  assert.ok(!relay.frames().some((f) => f.type === 0x76), "a nuvem não vê o pedido");
+  const hs = relay.frames().filter((f) => f.type === 0x20 && f.p[0] === 1).map((f) => f.p.toString("hex"));
+  assert.notEqual(hs[0], hs[1], "outra chave efêmera");
+  assert.notDeepEqual(placa.keys?.rx, antes?.rx);
+  assert.notDeepEqual(placa.keys?.tx, antes?.tx);
+  assert.equal(placa.heard[0]?.data, "durante");
+  relay.push(fr(0x20, 0x08, relay.id++, velha));
+  await tick(20);
+  const dados = libFrames(got).filter((f) => f.type === 0x20);
+  assert.deepEqual(dados.map((f) => f.p.toString()), ["completo"], "nada com a chave de antes");
+  assert.equal(dados[0]?.flags, 0x14);
+  assert.deepEqual([fails, relay.closed], [[], null]);
+  assert.equal(got.filter((m) => (m as { type: string }).type !== "devui:frame").length, 1, "um devui:opened só");
+});
+
+test("túnel: o WANT_STATE tem limite de frequência: dobra enquanto a placa não manda o completo, e abrir outro canal não o zera", async () => {
+  const { placa, relay, t } = await aberto({ wantMs: 100 });
+  const pedir = async (ms: number) => {
+    for (const fim = performance.now() + ms; performance.now() < fim; await tick(5)) t.fromLib(WANT());
+    await tick(20);
+  };
+  // the board answers the handshake and never says the state: at 0, 100, 300, 700 (and 1,500) ms
+  await pedir(600);
+  assert.equal(hs1s(relay), 1 + 3);
+  t.fromLib({ type: "devui:open", v: 1 });
+  await tick();
+  relay.push(fr(0x70, 0, relay.id++, WELCOME(1)));
+  await until(() => hs1s(relay) === 5, "o do canal novo");
+  t.fromLib(WANT());
+  await tick(20);
+  assert.equal(hs1s(relay), 5);
+  // the whole state came: the wait is the first again
+  await pedir(200);
+  const n = hs1s(relay);
+  assert.equal(n, 6);
+  placa.opened = () => relay.push(fr(0x20, 0x08, relay.id++, placa.say("completo", 0x14)));
+  relay.push(fr(0x20, 0x08, relay.id++, placa.say("completo", 0x14)));
+  await tick(900);
+  await pedir(330);
+  assert.ok(hs1s(relay) - n >= 3, `${hs1s(relay) - n} em 330 ms`);
+});
+
+test("túnel: o WANT_STATE espera a resposta de um pedido, que a placa descartaria com a sessão, mas não para sempre", async () => {
+  const { placa, relay, got, t } = await aberto({ wantMs: 1, busyMs: 150 });
+  t.fromLib(libData(0x24, 1, "abre"));
+  await until(() => placa.heard.length === 1, "o pedido");
+  const id = () => relay.frames().filter((f) => f.type === 0x20).at(-1)?.id as number;
+  t.fromLib(WANT());
+  await tick(20);
+  assert.equal(hs1s(relay), 1);
+  relay.push(fr(0x20, 0x48, id(), placa.say("feito", 0x04, true)));
+  await until(() => libFrames(got).some((f) => f.p.toString() === "feito"), "a resposta");
+  t.fromLib(WANT());
+  await until(() => kinds(relay).join() === "1,3,4,1,3", "depois da resposta");
+  await tick(10);
+  // one refused by the relay is over too
+  t.fromLib(libData(0x24, 2, "abre"));
+  await until(() => placa.heard.length === 2, "o segundo");
+  relay.push(fr(0x7f, 0, id(), tl(0x72, u16(4503))));
+  t.fromLib(WANT());
+  await tick(5);
+  t.fromLib(WANT());
+  await until(() => hs1s(relay) === 3, "depois da recusa");
+  await tick(20);
+  // and one that is never answered
+  t.fromLib(libData(0x24, 3, "abre"));
+  await until(() => placa.heard.length === 3, "o terceiro");
+  t.fromLib(WANT());
+  await tick(20);
+  assert.equal(hs1s(relay), 3);
+  await tick(150);
+  t.fromLib(WANT());
+  await until(() => hs1s(relay) === 4, "passado o prazo");
+});
+
+test("túnel: a placa que não responde ao handshake do WANT_STATE: a lib reconecta, sem outro HS1 nem o texto do cofre pedido de novo", async () => {
+  const mudo = await aberto({ handshakeMs: 40 });
+  mudo.placa.hear = () => [];
+  for (let i = 0; i < 20; i++) mudo.t.fromLib(WANT());
+  await until(() => mudo.fails.length === 1, "o prazo");
+  for (let i = 0; i < 20; i++) mudo.t.fromLib(WANT());
+  await tick(60);
+  assert.deepEqual([mudo.fails, hs1s(mudo.relay), mudo.got.at(-1)], [["timeout"], 2, { type: "devui:close", code: 1006 }]);
+  // no room in its queue for the HS2: an ALERT 1 in the place of it, which is not of the PSK
+  const cheia = await aberto();
+  cheia.placa.hear = () => [Buffer.from([5, 1])];
+  cheia.t.fromLib(WANT());
+  await until(() => cheia.fails.length === 1, "o ALERT");
+  assert.deepEqual([cheia.fails, cheia.got.at(-1)], [["timeout"], { type: "devui:close", code: 1006 }]);
+  // after the HS3 it is: the board has another PSK by now
+  const outra = await aberto();
+  outra.placa.psk = randomBytes(32);
+  outra.t.fromLib(WANT());
+  await until(() => outra.fails.length === 1, "o ALERT do HS3");
+  assert.deepEqual([outra.fails, outra.got.at(-1)], [["psk"], { type: "devui:close", code: 4403 }]);
+});
+
+// The board has two places for handshakes (DEVUI_VAULT_HS_SLOTS): a third one takes the oldest, whose HS3 and MSG find no keys.
+for (const pedido of [false, true]) {
+  test(`túnel: a vaga do handshake tomada por outro leitor (${pedido ? "um ALERT 3 pelo HS3 e outro pelo pedido da fila" : "um ALERT 3"}): um HS1 a mais só, e o canal segue`, async () => {
+    const { placa, relay, got, fails, t } = await aberto();
+    const hear = placa.hear.bind(placa);
+    let n = 0;
+    placa.hear = (env, flags) => {
+      if (env[0] === 1) {
+        n++;
+        placa.keys = null;
+      }
+      if (n === 1 && env[0] === 3) {
+        placa.sym = null;
+        return [Buffer.from([5, 3])];
+      }
+      return hear(env, flags);
+    };
+    t.fromLib(WANT());
+    if (pedido) t.fromLib(libData(0x24, 7, "ler"));
+    await until(() => hs1s(relay) === 3 && placa.keys !== null, "o handshake refeito");
+    await tick(50);
+    assert.deepEqual([fails, hs1s(relay)], [[], 3]);
+    assert.equal(got.filter((m) => (m as { type: string }).type === "devui:close").length, 0);
+    t.fromLib(libData(0x04, 8, "depois"));
+    await until(() => placa.heard.some((h) => h.data === "depois"), "o canal de pé");
+  });
+}
+
+test("túnel: a fila da placa cheia duas vezes seguidas, a segunda no canal novo: a lib tenta de novo, e o texto do cofre fica", async () => {
+  const { placa, relay, got, fails, t } = await aberto();
+  const hear = placa.hear.bind(placa);
+  placa.hear = () => [Buffer.from([5, 1])];
+  t.fromLib(WANT());
+  await until(() => fails.length === 1, "a primeira");
+  for (let i = 2; i <= 3; i++) {
+    t.fromLib({ type: "devui:open", v: 1 });
+    await tick();
+    relay.push(fr(0x70, 0, relay.id++, WELCOME(1)));
+    await until(() => fails.length === i, `a de número ${i}`);
+    assert.deepEqual(got.at(-1), { type: "devui:close", code: 1006 });
+  }
+  assert.deepEqual(fails, ["timeout", "timeout", "timeout"]);
+  // and with room again, the same tunnel opens
+  placa.hear = hear;
+  const n = got.length;
+  t.fromLib({ type: "devui:open", v: 1 });
+  await tick();
+  relay.push(fr(0x70, 0, relay.id++, WELCOME(1)));
+  await until(() => got.length === n + 2, "aberto");
+  assert.deepEqual(got[n], { type: "devui:opened" });
+});
+
+test("túnel: o que a placa mandou antes de ouvir o HS1 do WANT_STATE chega à lib, uma vez; depois da troca, nada da chave velha", async () => {
+  const { placa, relay, got, t } = await aberto();
+  const textos = () => libFrames(got).filter((f) => f.type === 0x20).map((f) => f.p.toString());
+  const push = (env: Buffer) => relay.push(fr(0x20, 0x08, relay.id++, env));
+  const lida = placa.say("lida", 0x04);
+  const voo = placa.say("em voo", 0x04);
+  const tarde = placa.say("tarde", 0x04);
+  push(lida);
+  await until(() => textos().length === 1, "a de antes");
+  const hear = placa.hear.bind(placa);
+  let solta = () => {};
+  placa.hear = (env, flags) => {
+    solta = () => {
+      placa.hear = hear;
+      for (const x of hear(env, flags)) push(x);
+    };
+    return [];
+  };
+  t.fromLib(WANT());
+  await until(() => hs1s(relay) === 2, "o HS1, ainda a caminho da placa");
+  const enviados = kinds(relay).length;
+  push(lida); // read before the exchange: the count of what was read goes on
+  push(voo);
+  push(voo);
+  await until(() => textos().includes("em voo"), "o que estava em voo");
+  t.fromLib(libData(0x04, 1, "espera"));
+  await tick(20);
+  assert.deepEqual(textos(), ["lida", "em voo"]);
+  assert.equal(kinds(relay).length, enviados, "a chave velha só lê: nada sai com ela");
+  solta();
+  await until(() => placa.heard.length === 1, "o que esperou, com a chave nova");
+  // the count starts again with the new key, and the old one opens nothing, not even what was never read
+  push(tarde);
+  push(voo);
+  push(placa.say("nova", 0x04));
+  await until(() => textos().includes("nova"), "a chave nova");
+  assert.deepEqual(textos(), ["lida", "em voo", "nova"]);
+});
+
+test("túnel: a presença que volta não guarda a chave de antes", async () => {
+  const { placa, relay, got, t } = await aberto();
+  const velha = placa.say("velha", 0x04);
+  const hear = placa.hear.bind(placa);
+  let solta = () => {};
+  placa.hear = (env, flags) => {
+    solta = () => {
+      placa.hear = hear;
+      for (const x of hear(env, flags)) relay.push(fr(0x20, 0x08, relay.id++, x));
+    };
+    return [];
+  };
+  relay.push(fr(0x71, 0, relay.id++, Buffer.concat([tl(0x7a, Buffer.from([1])), tl(0x78, Buffer.from([1]))])));
+  await until(() => hs1s(relay) === 2, "o HS1 da presença");
+  relay.push(fr(0x20, 0x08, relay.id++, velha));
+  await tick(20);
+  solta();
+  await until(() => libFrames(got).some((f) => f.type === 0x71), "o que ficou seguro até o handshake");
+  assert.equal(libFrames(got).filter((f) => f.type === 0x20).length, 0);
+  t.close();
+});
+
+test("túnel: o WANT_STATE sem a placa, ou com um handshake em curso, não faz nada", async () => {
+  const { placa, relay, t } = await setup();
+  t.fromLib(WANT());
+  t.fromLib({ type: "devui:open", v: 1 });
+  await tick();
+  relay.push(fr(0x70, 0, relay.id++, WELCOME(0)));
+  await tick(10);
+  t.fromLib(WANT());
+  await tick(10);
+  assert.equal(relay.sent.length, 0);
+  placa.hear = () => []; // the HS2 takes its time
+  relay.push(fr(0x71, 0, relay.id++, Buffer.concat([tl(0x7a, Buffer.from([1])), tl(0x78, Buffer.from([1]))])));
+  await until(() => hs1s(relay) === 1, "o HS1 da presença");
+  t.fromLib(WANT());
+  await tick(50);
+  assert.deepEqual(kinds(relay), [1]);
+  t.close();
 });
 
 test("túnel: a lib manda devui:open de novo; o canal anterior fecha", async () => {

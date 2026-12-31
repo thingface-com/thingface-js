@@ -1,5 +1,7 @@
 // Types of portal-core.js (plain JS, served as it is to the simulator's portal page).
 
+import type { PhoneHost } from "./portal-phone.js";
+
 export declare const STORAGE_MAX: number;
 export declare const MAX_LINK: number;
 export declare const LINK_PAUSE_MS: number;
@@ -30,6 +32,10 @@ export interface PortalOptions {
   closed?: (code: number) => void;
   /** Who keeps the page's route (portal-route.js); without it, a host of before `devui:route`. */
   routes?: { open(post: (m: unknown) => void): void; receive(m: RouteMessage): void };
+  /** The pretend phone (portal-phone.js); without it, a host with no `devui:phone`. */
+  phone?: PhoneHost;
+  /** Answers the `{op: "history"}` of a contract (P95), as the cloud; without it, the 503 of the simple database. */
+  db?: (query: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
   /** A devui:link the user must confirm (Q8): `answer(open)` once they choose; one at a time. */
   link?: (url: string, answer: (open: boolean) => void) => void;
   /** The user's transient activation (default `navigator.userActivation.isActive`); undefined = not known. */

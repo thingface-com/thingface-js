@@ -11,24 +11,35 @@
     font: 14px/1.4 system-ui, sans-serif; }
   #moldura { width: 100%; height: 100%; border: 0; background: #fff; }
   #moldura.escondida { opacity: .35; }
-  aside { border-left: 1px solid var(--line); background: var(--pane); display: flex; flex-direction: column; min-height: 0; }
+  aside { border-left: 1px solid var(--line); background: var(--pane); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
   section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   h1 { font-size: 15px; margin: 0 0 6px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
   .linha { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   button, select, textarea { background: #232a33; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; }
   button:hover { border-color: var(--dim); }
+  button:disabled { opacity: .4; }
   textarea { width: 100%; height: 56px; font-family: ui-monospace, monospace; font-size: 12px; }
   .pill { padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
   .on { color: var(--ok); } .off { color: var(--bad); }
-  #log { flex: 1; overflow: auto; padding: 6px 12px; font: 12px/1.45 ui-monospace, monospace; margin: 0; }
+  #log { flex: 1 0 200px; height: 0; overflow: auto; padding: 6px 12px; font: 12px/1.45 ui-monospace, monospace; margin: 0; }
   #log div { padding: 2px 0; border-bottom: 1px dotted #222831; white-space: pre-wrap; word-break: break-word; }
+  #tela { max-height: 260px; overflow: auto; }
+  .item { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .item.tocando { border-color: var(--out); }
+  .item .linha { margin-top: 4px; }
   .k-in { color: var(--in); } .k-out { color: var(--out); } .k-refused { color: var(--bad); font-weight: 600; }
   .k-portal, .k-info { color: var(--dim); }
   small { color: var(--dim); }
   dialog { background: var(--pane); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; max-width: 520px; }
   #link-host { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
   #link-url { font: 12px ui-monospace, monospace; color: var(--dim); overflow-wrap: anywhere; }
+  /* on a phone, the page above and the panel below, a scroll away */
+  @media (max-width: 800px) {
+    body { height: auto; grid-template-columns: 100%; grid-template-rows: 80vh auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    #log { flex: none; height: 50vh; }
+  }
 </style>
 <body>
 <iframe id="moldura" title="UI do dispositivo"
@@ -39,6 +50,11 @@
   <p id="link-host"></p>
   <p id="link-url"></p>
   <div class="linha"><button id="link-nao">Cancelar</button> <button id="link-sim" disabled>Abrir</button></div>
+</dialog>
+<dialog id="celular-pede" aria-labelledby="celular-titulo">
+  <h1 id="celular-titulo">Permitir <span id="celular-recurso"></span> neste celular?</h1>
+  <p>No aplicativo, esta é a tela dele, sobre a interface. Negar duas vezes é de vez: só os Ajustes mudam.</p>
+  <div class="linha"><button id="celular-nao">Negar</button> <button id="celular-sim">Permitir</button></div>
 </dialog>
 <aside>
   <section>
@@ -65,6 +81,23 @@
     </div>
   </section>
   <section>
+    <h2>celular <small>(devui:phone; tudo «não declarado» é o portal)</small></h2>
+    <div class="linha" id="celular"></div>
+    <div class="linha" style="margin-top:6px">
+      <button id="ble-queda" title="a página ouve o fim da conexão (ble_closed)">derrubar o Bluetooth</button>
+      <label title="conectar, ler, escrever e ouvir dão FAILED"><input type="checkbox" id="ble-recusa" autocomplete="off"> o aparelho recusa</label>
+    </div>
+    <div class="linha" style="margin-top:6px">
+      <span id="socorro">sem pedido de socorro</span>
+      <button id="socorro-pedir" title="alguém segurou o botão na tela do aplicativo">pedir</button>
+      <button id="socorro-acabar">encerrar</button>
+    </div>
+    <div id="tela">
+      <div id="avisos"></div>
+      <div id="alarmes"></div>
+    </div>
+  </section>
+  <section>
     <h2>o dispositivo manda à página</h2>
     <textarea id="texto">{"led": true}</textarea>
     <div class="linha"><label><input type="checkbox" id="estado" checked> estado (STATE, vira lastKnown)</label>
@@ -75,7 +108,7 @@
 </aside>
 <script type="module">
   import { start } from "/portal.js";
-  start(%FRAME%, %LABEL%);
+  start(%FRAME%, %LABEL%, %PHONE%);
 </script>
 </body>
 </html>

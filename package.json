@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "build": "node tools/build.ts && tsc -p tsconfig.types.json",
+    "browser": "python test/browser/run.py",
     "size": "node tools/size.ts",
     "api": "node tools/api.ts",
     "dist-test": "node tools/dist-test.ts",

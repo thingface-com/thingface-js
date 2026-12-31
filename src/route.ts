@@ -23,6 +23,7 @@
  * - The `go()`s of one instant go together: a `replace` right after a `push` or a `replace` is only what that one
  *   opened; every other step goes, in order.
  */
+import { hear, onOf } from "./hear.ts";
 import type { PortLike, Route, RouteOptions } from "./v1.ts";
 
 /** §3.3, with its slash: `/` and up to 255 more of printable ASCII, never `//` in front; the rest goes as `%XX`. */
@@ -32,7 +33,8 @@ const BAD_TITLE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u206
 /** A PNG of the bundle by its exact name, from the root (the rule of the bundle's paths, DVU1). */
 const ICON = /^(?!(?:_devui|\.well-known)\/)(?!(?:.*\/)?\.\.?\/)(?:[\w.-]+\/)*[\w.-]+\.png$/i;
 
-const isRoute = (r: unknown): r is string => typeof r === "string" && r.length <= 256 && ROUTE.test(r);
+/** A route with its slash, as it goes on the wire. */
+export const isRoute = (r: unknown): r is string => typeof r === "string" && r.length <= 256 && ROUTE.test(r);
 
 interface Told {
   type: "devui:route";
@@ -103,18 +105,14 @@ export function createRoute(first: string, call: (fn: (route: string) => void, r
         else if (untold < 2) untold = moved ? 2 : 1;
         if (moved) show(to);
       },
-      on(fn) {
-        fns.add(fn);
-        return () => void fns.delete(fn);
-      },
+      on: onOf(fns),
     },
     (p) => {
       port = p;
       linked = false;
       out = []; // `wait` still owes them
-      p.addEventListener("message", ({ data }) => {
-        const m = data as { type?: unknown; v?: unknown; seen?: unknown; route?: unknown } | null;
-        if (p !== port || typeof m !== "object" || m?.type !== "devui:route" || m.v !== 1 || Object.keys(m).length !== 4 || !Number.isInteger(m.seen) || (m.seen as number) < 0 || !isRoute(m.route)) return;
+      hear(p, "devui:route", 4, (m) => {
+        if (p !== port || !Number.isInteger(m.seen) || (m.seen as number) < 0 || !isRoute(m.route)) return;
         const seen = m.seen as number;
         const opens = !linked;
         linked = true;

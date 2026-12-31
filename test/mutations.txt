@@ -38,7 +38,7 @@ src/v1.ts :: if (typeof globalThis.reportError === "function") globalThis.report
 
 # F1 T1.2 and T1.3: the browser-leg receiver (src/rx.ts), by the `browser` vectors (P19).
 src/rx.ts :: if (buf.length > this.maxFrame) return bad(4413); ==> if (buf.length > this.maxFrame + 1) return bad(4413);
-src/rx.ts :: if (!Object.values(T).includes(h.type as never)) return { kind: "ignore" }; ==> if (h.type === 0xff) return { kind: "ignore" };
+src/rx.ts :: if (!KNOWN.includes(h.type)) return { kind: "ignore" }; ==> if (h.type === 0xff) return { kind: "ignore" };
 src/rx.ts :: if (h.type === T.TOKEN || h.type === T.PING) return bad(4400); ==> if (h.type === T.PING) return bad(4400);
 src/rx.ts :: if (h.session !== 0 ? !this.devices?.has(h.session) : this.devices && h.type === T.DATA) return bad(4400); ==> if (h.session !== 0 ? false : this.devices && h.type === T.DATA) return bad(4400);
 src/rx.ts :: const reference = reply || h.type === T.ACK || ==> const reference = reply ||
@@ -105,7 +105,7 @@ src/v1.ts :: parent.postMessage?.({ type: "devui:hello", v: 1 }, o); ==> parent.
 src/v1.ts :: m.type !== "devui:token" || m.id !== id) return; ==> m.type !== "devui:token") return;
 src/v1.ts :: TOKEN_RE.test(m.token) ? m.token : null; ==> true ? m.token : null;
 src/v1.ts :: if (r.status === 401 && tries === 0) { ==> if (false) {
-src/v1.ts :: 403: "revoked", 410: "unlinked" ==> 403: "revoked", 410: "revoked"
+src/v1.ts :: r.status !== 409 && FINAL[4000 + r.status]; ==> undefined;
 src/v1.ts :: PORTAL_ORIGIN.test(x) ==> true
 src/v1.ts :: return { wait: Number(r.headers.get("retry-after")) * 1000 || 0 }; ==> return { wait: 0 };
 src/v1.ts :: win.removeEventListener("message", on); ==> {}
@@ -118,7 +118,7 @@ src/v1.ts :: this.#early = null; ==> {}
 
 # Decision of 15/10 (test/connect.test.ts): devui:closed through the portal's port.
 src/v1.ts :: post({ type: "devui:closed", code }); ==> void code;
-src/v1.ts :: { revoked: 4403, replaced: 4409, unlinked: 4410, blocked: 4451 }; ==> { revoked: 4403, replaced: 4409, unlinked: 4410, closed: 1000 };
+src/v1.ts :: [4403, 4409, 4410, 4451].find( ==> [4403, 4409, 4410].find(
 # Decision of 16/10 (test/connect.test.ts): s.storage through the portal's port (devui:storage).
 src/v1.ts :: port.postMessage({ ...msg, v: 1, id }); ==> port.postMessage({ ...msg, id });
 src/v1.ts :: if (isObj(m) && m.type === msg.type && m.id === id) done(() => resolve(m)); ==> if (isObj(m) && m.type === msg.type) done(() => resolve(m));
@@ -132,8 +132,8 @@ src/v1.ts :: if (!port) throw fail("UNAVAILABLE"); ==> if (!port) throw fail("TI
 src/v1.ts :: getToken: fresh, onStop, onClose, storagePort, tokenAt ==> getToken: fresh, onStop, onClose, tokenAt
 
 # T10.2 (test/f1.test.ts): a tab hidden for 5 min closes and stops dialing; shown, it opens at once.
-src/v1.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 240_000;
-src/v1.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 360_000;
+src/numbers.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 240_000;
+src/numbers.ts :: const HIDDEN_MS = 300_000; ==> const HIDDEN_MS = 360_000;
 src/v1.ts :: this.#doc?.addEventListener("visibilitychange", this.#vis); ==> void 0;
 src/v1.ts :: this.#visibility(); // a page opened hidden counts from now ==> // only the events
 src/v1.ts :: clearTimeout(this.#hideTimer); // a new count ==> // a new count
@@ -155,7 +155,7 @@ src/v1.ts :: ws?.close(1000); ==> void ws;
 src/v1.ts :: if (n === this.#dialing) this.#backoff(0); ==> this.#backoff(0);
 src/v1.ts :: this.#doc?.removeEventListener("visibilitychange", this.#vis); ==> void 0;
 # The network back or the page shown again cuts the backoff (test/online.test.ts; proposal of 22/12/2026).
-src/v1.ts :: const CUT_GAP_MS = 10_000; ==> const CUT_GAP_MS = 5_000;
+src/numbers.ts :: const CUT_GAP_MS = 10_000; ==> const CUT_GAP_MS = 5_000;
 src/v1.ts :: this.#net?.addEventListener("online", this.#online); ==> void 0;
 src/v1.ts :: this.#net?.removeEventListener("online", this.#online); ==> void 0;
 src/v1.ts :: this.#floorAt = now + (goaway ? wait : retryAfter); ==> this.#floorAt = now + retryAfter;
@@ -174,13 +174,13 @@ src/v1.ts :: || now + wait >= this.#reopenAt) return; ==> ) return;
 # returned before; the check stays so a cut can never dial by itself.
 src/v1.ts :: } else this.#cut(); ==> }
 # The deadlines of the page and the time it did not run, deadline() (test/prazo.test.ts; proposal of 21/12/2026).
-src/v1.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 2_001;
-src/v1.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 1_999;
+src/numbers.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 2_001;
+src/numbers.ts :: const STALL_MS = 2_000; ==> const STALL_MS = 1_999;
 src/v1.ts :: Date.now() - at > STALL_MS ==> Date.now() - at >= STALL_MS
-src/v1.ts :: const GRACE_MS = 3_000; ==> const GRACE_MS = 0;
-src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 0;
-src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 2;
-src/v1.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 4;
+src/numbers.ts :: const GRACE_MS = 3_000; ==> const GRACE_MS = 0;
+src/numbers.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 0;
+src/numbers.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 2;
+src/numbers.ts :: const MAX_STALLS = 3; ==> const MAX_STALLS = 4;
 src/v1.ts :: stalls++ < MAX_STALLS ==> true
 src/v1.ts :: doc.addEventListener("resume", h.resume); ==> void 0;
 src/v1.ts :: resume: all }; ==> resume: () => {} };
@@ -311,7 +311,7 @@ src/route.ts :: return now.slice(1); ==> return now;
 src/route.ts :: call(fn, to.slice(1)); ==> call(fn, to);
 src/route.ts :: (to.startsWith("/") ? "" : "/") + ==> "/" +
 src/route.ts :: (to.startsWith("/") ? "" : "/") + ==> /* */
-src/v1.ts :: if (p) routePort(p); ==> /* */
+src/v1.ts :: routePort(p); ==> /* */
 
 # Whether the person sees the page (src/visible.ts, proposal of 26/12/2026), by test/visible.test.ts.
 src/visible.ts :: shown && !doc?.hidden ==> shown
@@ -320,8 +320,113 @@ src/visible.ts :: if (told === now()) return; ==> /* */
 src/visible.ts :: doc?.addEventListener("visibilitychange", check); ==> /* */
 src/visible.ts :: shown = true; // nothing ==> // nothing
 src/visible.ts :: p !== port || ==> /* */
-src/visible.ts :: || m.v !== 1 ==> /* */
+src/hear.ts :: && m.v === 1 ==> /* */
 src/visible.ts :: || typeof m.visible !== "boolean" ==> /* */
-src/visible.ts :: || Object.keys(m).length !== 3 ==> /* */
+src/hear.ts :: && Object.keys(m).length === n ==> /* */
 src/visible.ts :: call(fn, told) ==> fn(told)
-src/v1.ts :: if (p) visiblePort(p); ==> /* */
+src/v1.ts :: visiblePort(p); ==> /* */
+
+# The binary contract and the history (src/contract.ts, P95), by test/contract.test.ts.
+src/contract.ts :: || this.behind || m.num ==> || m.num
+src/contract.ts :: m.num !== ((this.#num + (m.kind === "changed" ? 1 : 0)) & 0xffff) ==> false
+src/contract.ts :: + (m.kind === "changed" ? 1 : 0)) & 0xffff) ==> + (m.kind === "changed" ? 1 : 0)))
+src/contract.ts :: if (on(i)) return "refused"; ==> /* */
+src/contract.ts :: if (r.at !== to) return "refused"; ==> /* */
+src/contract.ts :: if (name === undefined) throw new Refused(); ==> /* */
+src/contract.ts :: fatal: true, ==> /* */
+src/contract.ts :: if (whole) todo = todo.filter((f) => !got.has(f.name)); ==> if (whole) todo = def.screen;
+src/contract.ts :: return x === none ? null : ==> return
+src/contract.ts :: if (m === "outdated") this.cur = null; ==> /* */
+src/contract.ts :: Math.max(0, (x as number) - s) ==> (x as number) - s
+src/contract.ts :: const at = k.at - this.#h.skew(); ==> const at = k.at;
+src/contract.ts :: if (kind === "whole") this.#changed(false, at); ==> if (kind === "whole") this.#changed(true, at);
+src/contract.ts :: if (!this.#foreign) this.#ask ??= ==> this.#ask ??=
+src/contract.ts :: if (d.state === "online") { ==> {
+src/contract.ts :: if (d.user.canSend) d.send ==> if (d.state) d.send
+src/contract.ts :: this.reader.reset(); ==> /* */
+src/contract.ts :: if (this.#wait !== done) return; ==> /* */
+src/contract.ts :: if (whole) this.#still(); ==> /* */
+src/contract.ts :: if (ok === null) this.#retry = ==> if (ok === undefined) this.#retry =
+src/contract.ts :: Math.min(LOOKUP_MAX_MS, LOOKUP_MS * 2 ** this.#tries++) ==> LOOKUP_MS
+src/contract.ts :: if (this.#held && !whole) { ==> if (false) {
+src/contract.ts :: if (m.has(p.n) || ==> if (
+src/contract.ts :: if (!this.#ready) return; // the first ==> // the first
+src/contract.ts :: if (!over && Date.now() - since < HOLE_MAX_MS) return true; ==> if (!over) return true;
+src/contract.ts :: const over = (top.get(before.series) ?? -1) >= before.n; ==> const over = false;
+src/contract.ts :: if (e && e.series !== p.series) void this.#read(); ==> if (e === undefined) void this.#read();
+src/contract.ts :: if (this.#retryAt > Date.now()) return this.#next(); ==> /* */
+src/contract.ts :: const last = !this.#stored ? null : hole ==> const last = hole
+src/contract.ts :: q.cursor = next; ==> break;
+src/contract.ts :: typeof next === "string" ? { q, top } : null; ==> null;
+src/contract.ts :: if (stale) this.#more = null; ==> /* */
+src/contract.ts :: && more !== null; ==> ;
+src/contract.ts :: status === 429 && wait ? ==> false ?
+src/contract.ts :: const gap = !error && !this.#more && ==> const gap = !error &&
+src/contract.ts :: && !retry && !this.#more) return ==> && !retry) return
+src/contract.ts :: else this.#next(HOLE_EVERY_MS); ==> else this.#next();
+src/contract.ts :: this.#going.delete(this); ==> /* */
+src/contract.ts :: const none = status === 400 && x.field === "op"; ==> const none = false;
+src/contract.ts :: if (away) for (const j of this.#joined) j.back(); ==> /* */
+src/contract.ts :: if (s === "closed") for (const j of this.#joined) j.stop(); ==> /* */
+src/contract.ts :: if (x > 1) throw new Refused(); ==> /* */
+src/contract.ts :: this.reader.forget(); ==> /* */
+src/contract.ts :: d.name === this.contract.name && ==> /* */
+src/contract.ts :: d.version === v && ==> /* */
+src/contract.ts :: /^[0-9a-f]{64}$/.test(d.hash) && ==> /* */
+src/contract.ts :: d.hash.startsWith(hash) && ==> /* */
+src/contract.ts :: if (t[i] === null) p.approx = true; ==> /* */
+src/contract.ts :: const known = last?.approx ? null : last; ==> const known = last;
+src/contract.ts :: t = Math.min(now, a.t + every * (p.n - a.n)); ==> t = a.t + every * (p.n - a.n);
+src/contract.ts :: (lists.slice(i + 1).flat().find(timed)?.t ?? now) ==> now
+src/contract.ts :: start = l.find(timed)?.t ?? start; ==> start = l.find(timed)?.t ?? 0;
+src/contract.ts :: if (n <= end && !fresh.has(p)) m?.delete(n); ==> /* */
+src/contract.ts :: (!p.min && p.n <= (this.#cut.get(p.series) ?? -1)) ==> false
+src/contract.ts :: new Date(t).toISOString(); ==> t as never;
+src/contract.ts :: this.#bytes.has(f) ? ==> !f ?
+src/v1.ts :: || this.state !== "closed"; i++) { ==> ; i++) {
+src/v1.ts :: Math.min(60_000, 1000 * 2 ** i) ==> 1000 * 2 ** i
+src/v1.ts :: if (e || i > 2) for ==> if (e) for
+src/v1.ts :: for (const job of [...this.#jobs]) ==> for (const job of this.#jobs)
+src/v1.ts :: this.#jobs.length = 0; ==> /* */
+src/v1.ts :: if (m >> 2 === 0x35) tail.length = 0; ==> /* */
+src/v1.ts :: tail.push([data, now]); ==> /* */
+src/v1.ts :: if (this.#tap) safely(this.#tap, data, now); ==> /* */
+src/v1.ts :: if (e || i > 2) for ==> if (e || i > 0) for
+
+# The phone's features (src/phone-port.ts and src/phone.ts, P96), by test/phone.test.ts.
+src/phone-port.ts :: if (was !== JSON.stringify(now)) for ==> for
+src/phone-port.ts :: now = { ...NONE, ...(features ==> now = { ...now, ...(features
+src/phone-port.ts :: return f ? fail() : NO; ==> /* */
+src/phone-port.ts :: .catch(() => (run = load())) ==> /* */
+src/phone-port.ts :: take(); // nothing ==> // nothing
+src/phone-port.ts :: if (p !== port || ==> if (
+src/phone-port.ts :: || typeof m.features !== "object" ==> /* */
+src/phone-port.ts :: (run ??= load()).catch(() => undefined); ==> /* */
+src/phone-port.ts :: call(fn, now) ==> fn(NONE)
+src/v1.ts :: phonePort(p); ==> /* */
+src/v1.ts :: if (m.type === "devui:frame" && typeof m.b64 ==> if (typeof m.b64
+src/phone.ts :: list.length > MAX_ALARMS ==> false
+src/phone.ts :: if (!FIELDS.includes(k)) ==> if (false)
+src/phone.ts :: if (ids.has(x.id)) ==> if (false)
+src/phone.ts :: && !BAD_TEXT.test(v) ==> /* */
+src/phone.ts :: if ("at" in x === ("time" in x || "days" in x)) ==> if (false)
+src/phone.ts :: || (x.at as number) >= 1e11 ==> /* */
+src/phone.ts :: || new Set(d).size !== d.length ==> /* */
+src/phone.ts :: if (!isRoute(r)) ==> if (false)
+src/phone.ts :: x.route = r; ==> /* */
+src/phone.ts :: "devui:phone", 7 ==> "devui:phone", 6
+src/phone.ts :: "devui:phone", 4 ==> "devui:phone", 5
+src/phone.ts :: e.device === m.device && e.at === at ==> e.at === at
+src/phone.ts :: e.device === m.device && e.at === at ==> e.device === m.device
+src/phone.ts :: return s && c && `${s} ${c}`; ==> return c;
+src/phone.ts :: if (m.event !== "ble_closed") return; ==> /* */
+src/phone.ts :: [...all].filter((e) => e.device === m.device) ==> [...all]
+src/phone.ts :: drop(all, m.device); // first ==> // first
+src/phone.ts :: if (!e.at) call(e.fn); ==> call(e.fn);
+src/phone.ts :: (up ? (fn as () => void)() ==> (true ? (fn as () => void)()
+src/phone.ts :: if (over) call(end.fn); ==> /* */
+src/phone.ts :: closed: "CLOSED", failed: "FAILED", ==> /* */
+src/phone.ts :: drop(set, op === "ble_close" ? device : undefined); ==> /* */
+src/phone.ts :: if (!b || b.length > MAX_BLE) ==> if (!b)
+src/phone.ts :: { feature: args[0] }, PHONE_ASK_MS ==> { feature: args[0] }
+src/phone.ts :: s !== "denied" && s !== "suspended" && s !== "unavailable" ==> true

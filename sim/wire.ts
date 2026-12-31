@@ -34,9 +34,11 @@ export const TLV = {
   LAST_STATE_FLAGS: 0x7f,
 } as const;
 
-const NAMES: Record<number, string> = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
+/** Only from the tab: the lib's receiver does not know it. */
+const WANT_STATE = 0x76;
+const NAMES: Record<number, string> = Object.fromEntries([...Object.entries(T), ["WANT_STATE", WANT_STATE] as const].map(([k, v]) => [v, k]));
 /** What a tab may send (§12.1): everything else of the browser leg goes from the relay to the tab. */
-const FROM_TAB = new Set<number>([T.DATA, T.TOKEN, T.PING]);
+const FROM_TAB = new Set<number>([T.DATA, T.TOKEN, T.PING, WANT_STATE]);
 /** The flags a tab may set in a DATA (§3.1): STATE and REPLY come from the device, E2E is reserved. */
 const TAB_FLAGS = F.MORE | F.ACK_REQ | F.TEXT | F.REQUEST;
 const DEFINED = 0x7f;
@@ -51,6 +53,8 @@ export type Verdict =
   | { kind: "piece"; id: number }
   | { kind: "token"; id: number; token: string }
   | { kind: "ping" }
+  /** WANT_STATE (0x76, contrato-1.md §6): the tab lost a message of the contract and asks for the whole state. */
+  | { kind: "want" }
   /** Taken and dropped: a type this leg does not know (§5), or the rest of a message already refused (§12). */
   | { kind: "ignore"; why: string }
   /** Refused: the relay answers ERROR with `code`, `session` and `id`, and goes on (§11). */
@@ -94,7 +98,7 @@ export class TabReceiver {
     // 3. a type this leg does not know: ignored (§5)
     if (!(h.type in NAMES)) return { kind: "ignore", why: `tipo 0x${hex2(h.type)} desconhecido na perna do navegador: ignorado (§5)` };
     // 5. direction
-    if (!FROM_TAB.has(h.type)) return bad(4400, `${name} (0x${hex2(h.type)}) só vai do relay para a aba; a aba manda só DATA, TOKEN e PING (§12.1, §3.4 passo 5)`);
+    if (!FROM_TAB.has(h.type)) return bad(4400, `${name} (0x${hex2(h.type)}) só vai do relay para a aba; a aba manda só DATA, TOKEN, PING e WANT_STATE (§12.1, §3.4 passo 5)`);
     // 6. the `device` field: 0 on a device's page (§12, P47)
     if (h.session !== 0) return bad(4400, `campo device = ${h.session}: numa página de dispositivo ele é 0 (§12, P47; de 1 a N só na página de aplicação, §13d, que o simulador não faz)`);
     // 7. the id of an origin frame: strictly increasing, or the same in a piece of the message in progress (§3.3)
@@ -116,6 +120,7 @@ export class TabReceiver {
     const tlvs = parseTlvs(fr.payload);
     if (!tlvs) return bad(4400, `${name} com um TLV cortado: o payload acaba no meio de tipo u8, tamanho u16 e valor (§4, §3.4 passo 9)`);
     if (h.type === T.PING) return { kind: "ping" };
+    if (h.type === WANT_STATE) return { kind: "want" };
     const values = tlvs.filter((t) => t.type === TLV.TOKEN_VALUE);
     if (values.length === 0) return bad(4400, "TOKEN sem o TLV obrigatório TOKEN_VALUE (0x7c) (§12.1, §3.4 passo 9)");
     if (values.length > 1) return bad(4400, "TOKEN com TOKEN_VALUE repetido (§4, §3.4 passo 9)");

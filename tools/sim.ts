@@ -2,7 +2,7 @@
 // publication is TM.6's, by the maintainer's order, never from here. After `npm run build`:
 //
 //   1. dist/sim/ is the package: sim/package.json and sim/README.md, cli.js (sim/cli.ts with what it imports, in one
-//      file, for node), v1.js (the lib of `npm run build`, the very file the platform serves), the portal's page and
+//      file, for node), v1.js, contract.js, phone.js, thing.js and bind.js (the lib of `npm run build`, as the platform serves it), the portal's page and
 //      scripts, the example, LICENSE and NOTICE; its package.json has the lib's version and no dependency;
 //   2. `npm pack --dry-run --json` must list exactly those files;
 //   3. the tarball of `npm pack` is installed in an empty project (offline, no scripts), which then holds this package
@@ -53,15 +53,15 @@ const r = buildSync({
   logLevel: "warning",
 });
 if (r.errors.length > 0) problems.push("esbuild: o cli.js não saiu");
-cpSync(join(root, "dist", "v1.js"), join(out, "v1.js"));
-for (const f of ["package.json", "README.md", "portal.html", "portal.js", "portal-core.js", "portal-route.js"]) cpSync(join(root, "sim", f), join(out, f));
+for (const f of ["v1.js", "contract.js", "phone.js", "thing.js", "bind.js"]) cpSync(join(root, "dist", f), join(out, f));
+for (const f of ["package.json", "README.md", "portal.html", "portal.js", "portal-core.js", "portal-phone.js", "portal-route.js"]) cpSync(join(root, "sim", f), join(out, f));
 cpSync(join(root, "sim", "example"), join(out, "example"), { recursive: true });
 cpSync(join(root, "sim", "lib"), join(out, "lib"), { recursive: true });
 const LIB = readdirSync(join(out, "lib")).flatMap((v) => readdirSync(join(out, "lib", v)).map((f) => `lib/${v}/${f}`));
 cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
 cpSync(join(root, "NOTICE"), join(out, "NOTICE"));
-const FILES = ["LICENSE", "NOTICE", "README.md", "cli.js", "example/app.js", "example/device.mjs", "example/index.html", ...LIB, "package.json",
-  "portal-core.js", "portal-route.js", "portal.html", "portal.js", "v1.js"].sort();
+const FILES = ["LICENSE", "NOTICE", "README.md", "bind.js", "cli.js", "contract.js", "example/app.js", "example/device.mjs", "example/index.html", ...LIB, "package.json", "phone.js",
+  "portal-core.js", "portal-phone.js", "portal-route.js", "portal.html", "portal.js", "thing.js", "v1.js"].sort();
 
 // 2. what npm would publish
 const dry = run(["pack", "--dry-run", "--json", "--ignore-scripts"], out);

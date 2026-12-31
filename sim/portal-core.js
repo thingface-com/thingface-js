@@ -7,7 +7,7 @@ import { badRoute } from "./portal-route.js";
 const MAX_KEY = 256;
 /** 64 KiB per user and device: keys and values as UTF-8 (the Free plan's `ui_storage_per_device`). */
 export const STORAGE_MAX = 64 * 1024;
-const CLOSED_CODES = [4401, 4403, 4410, 4451];
+const CLOSED_CODES = [4401, 4403, 4409, 4410, 4429, 4451];
 const OPS = { get: ["key"], delete: ["key"], set: ["key", "value"], keys: [] };
 /** The longest address a UI may ask the portal to open (devui:link, Q8). */
 export const MAX_LINK = 2048;
@@ -53,6 +53,8 @@ function shape(m, keys) {
  *   log: (text: string, refused: boolean) => void,
  *   closed?: (code: number) => void,
  *   routes?: { open(post: (m: unknown) => void): void, receive(m: any): void },
+ *   phone?: import("./portal-phone.js").PhoneHost,
+ *   db?: (query: Record<string, unknown>) => Promise<{ status: number, body: unknown }>,
  *   link?: (url: string, answer: (open: boolean) => void) => void,
  *   active?: () => boolean | undefined,
  *   now?: () => number,
@@ -90,6 +92,13 @@ export function createPortal(o) {
       return;
     }
     if (m.type === "devui:db") {
+      // o histórico do contrato (P95) o simulador tem, em memória, quando a página dele o oferece
+      if (o.db && isObj(m.query) && m.query.op === "history" && m.scope === "device" && m.v === 1) {
+        const answer = (status, body) => port.postMessage({ type: "devui:db", id: m.id, status, body });
+        o.db(m.query).then((r) => answer(r.status, r.body), () => answer(503, { error: "indisponivel" }));
+        o.log(`devui:db: histórico de ${m.query.contract}`, false);
+        return;
+      }
       // o banco simples (P82) é da nuvem: o simulador não tem um. A UI recebe na hora o que o portal responde com o
       // banco fora (503 indisponivel), em vez de esperar o prazo (T20.2 da P82)
       if (!validId(m.id)) return refuse("devui:db sem id válido (inteiro de 0 a 2³¹): sem resposta (§12.1)");
@@ -149,7 +158,7 @@ export function createPortal(o) {
       return answer({ ok: true });
     }
     if (m.type === "devui:closed") {
-      const bad = shape(m, ["type", "code"]) ?? (CLOSED_CODES.includes(m.code) ? null : `código ${m.code} fora de 4401, 4403, 4410 e 4451`);
+      const bad = shape(m, ["type", "code"]) ?? (CLOSED_CODES.includes(m.code) ? null : `código ${m.code} fora de ${CLOSED_CODES.join(", ")}`);
       if (bad) return refuse(`devui:closed fora da forma (${bad}): ignorado (§12.1)`);
       o.log(`a moldura avisou: canal fechado com ${m.code}`, false);
       o.closed?.(m.code);
@@ -169,6 +178,12 @@ export function createPortal(o) {
       o.routes.receive(m);
       return;
     }
+    if (m.type === "devui:phone") {
+      if (!validId(m.id)) return refuse("devui:phone sem id válido (inteiro de 0 a 2³¹): sem resposta");
+      if (!o.phone) return o.log(`devui:phone ${m.op}: esta página não tem celular; sem resposta`, false);
+      o.phone.receive(m);
+      return;
+    }
     if (m.type === "devui:link") {
       const bad = shape(m, ["type", "v", "url"]) ?? (m.v === 1 ? null : `v = ${JSON.stringify(m.v)}, não 1`) ?? badLink(m.url, o.labelOrigin);
       if (bad) return refuse(`devui:link fora da forma ou da regra (${bad}): descartado, nada na tela (§12.1)`);
@@ -186,7 +201,7 @@ export function createPortal(o) {
       });
       return;
     }
-    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:presence, devui:route, devui:link): sem resposta`);
+    refuse(`porta: mensagem ${JSON.stringify(m.type)} fora do contrato (devui:token, devui:storage, devui:closed, devui:presence, devui:route, devui:phone, devui:link): sem resposta`);
   }
 
   return {
@@ -206,6 +221,7 @@ export function createPortal(o) {
     /** The frame out of sight, or in sight again (§13r): `devui:visible` through its port now, and at each hello. */
     visible(on) {
       shown = on;
+      o.phone?.visible(on);
       if (held) tellVisible();
       o.log(`devui:visible: a interface está ${on ? "à vista" : "escondida"}`, false);
     },
@@ -231,6 +247,7 @@ export function createPortal(o) {
       o.log("devui:hello: porta entregue à moldura", false);
       // the announcement: this host keeps the page's route (the vault mode, not simulated, says it after devui:user)
       o.routes?.open((r) => ch.port1.postMessage(r));
+      o.phone?.open((r) => ch.port1.postMessage(r));
       if (shown !== undefined) tellVisible();
     },
   };

@@ -77,6 +77,15 @@
  * Whether the person sees the page (proposal of 26/12/2026, spec §13r): `visible`, from the page's first line, puts
  * together the host's `devui:visible` and `document.hidden` (src/visible.ts). The channel does not close for the host's
  * word: the 5 min above are of `document.hidden` alone.
+ *
+ * The phone's features (P96, recursos-1.md §5): `phone`, from the page's first line; `unavailable` until the app's
+ * `devui:phone` (src/phone-port.ts), which also brings the calls, in src/phone.ts.
+ *
+ * The binary contract (P95, contrato-1.md): `contract()` and `history()` are only the door here; the reader and the
+ * history are in src/contract.ts, loaded at the first use. What the page already hears by `on('message')` does not change.
+ *
+ * The schema (contrato-2.md): `connect()` of the module `devui schema gen` makes gives an object of the device, with its state
+ * and its actions, which src/thing.ts makes over this very `Device`. Here is only the door, too.
  */
 /** The device's connection as the page sees it. Open, as `Code`, `CloseReason` and `Role` (decision of 16/10): a later
  * v1 may add a state, so a page that switches over it keeps a `default`. */
@@ -90,7 +99,19 @@ export type Code = "OFFLINE" | "FORBIDDEN" | "TOO_LARGE" | "RATE_LIMITED" | "EXP
 /** `direct()`: the networks did not let the page and the device reach each other. */
  | "DIRECT_BLOCKED"
 /** `direct()`: only through the relay server would it go, and the account's allowance of the month is over. */
- | "DIRECT_QUOTA";
+ | "DIRECT_QUOTA"
+/** `phone` (recursos-1.md §5.3): the person refused the feature, or did not permit it yet. */
+ | "DENIED"
+/** `phone`: ThingFace suspended the feature for this product. */
+ | "SUSPENDED"
+/** `phone`: with no tap of the person in the last 5 s. */
+ | "GESTURE"
+/** `phone`: the page is out of sight. */
+ | "HIDDEN"
+/** `phone`: the phone is busy with another one. */
+ | "BUSY"
+/** `phone.ble`: the Bluetooth device refused it. */
+ | "FAILED";
 /** Why the lib stopped: the close codes of §12.1, or `closed` after close(). `session_limit`: the ticket was refused
  * with 429 `session_limit`, or the channel closed with 4429 and that same reason (23/12/2026: a page that was connected
  * tries again for 2 min first), the device already has as many tabs as its plan allows (T2.3); the lib does not retry it,
@@ -246,6 +267,181 @@ export interface Visible {
     readonly current: boolean;
     /** The value changed; `fn` gets the new one. Gives back what turns it off. */
     on(fn: (visible: boolean) => void): () => void;
+}
+/** What a device may use of the phone, in the app: `notice` and `alert`, which only the board sends; `alarm`, `location`, `sos`
+ * and `ble` (Bluetooth), which the page asks for here too. Open: a later v1 may add one. */
+export type PhoneFeature = "notice" | "alarm" | "alert" | "location" | "sos" | "ble";
+/** `granted`; `ask`, which `request()` may turn into it; `denied`, refused twice: only the app's settings change it;
+ * `suspended` by ThingFace; `unavailable`: the product does not declare it, or the page is not open in the app. Open: a
+ * later v1 may add one (a `default` in a page's switch). */
+export type PhoneState = "granted" | "ask" | "denied" | "suspended" | "unavailable";
+export type PhoneStatus = Readonly<Record<PhoneFeature, PhoneState>>;
+/** One alarm of the page's list: `at`, or `time` with `days`. */
+export interface PhoneAlarm {
+    /** 1 to 16 of `a-z`, `0-9` and `-`, once in the list. The same id with another hour is the same alarm, moved. */
+    id: string;
+    /** 1 to 60 characters, with no control character nor mark of direction. */
+    text: string;
+    /** The second line, by the same rule. */
+    note?: string;
+    /** The moment, in whole **seconds** since 1970. One past by more than 5 min never rings. */
+    at?: number;
+    /** `"HH:MM"`, in the phone's time zone, on each of `days`. */
+    time?: string;
+    /** 1 (Monday) to 7 (Sunday), each once. */
+    days?: number[];
+    /** The screen it opens, as `route.go()` takes it: `cameras/3`. */
+    route?: string;
+}
+export interface PhonePosition {
+    lat: number;
+    lon: number;
+    accuracy_m: number;
+    /** When it was read, in seconds since 1970. */
+    at: number;
+}
+/** What the person picked: `device` is good for this load of the page only. */
+export interface BleDevice {
+    device: string;
+    name: string | null;
+}
+/** A characteristic of a picked device; the UUIDs with 4, 8 or 32 digits (`"181d"`). */
+export interface BleTarget {
+    device: string;
+    service: string;
+    char: string;
+}
+/** Bluetooth with a device the person picked, among the services the product declares. Only `pick()` wants a tap. One
+ * connection at a time; leaving the screen, or hiding it (`visible`), closes it, and the page connects again when shown.
+ * Besides the other codes of `phone`: `CLOSED` (the connection ended), `FAILED` (the device refused it) and `DENIED` for a
+ * service the product does not declare. */
+export interface PhoneBle {
+    /** Opens the app's choice; the device picked before, if any, is let go, and its `closed` is called. */
+    pick(): Promise<BleDevice>;
+    /** `closed` is called once when this connection ends without the page asking for it (out of reach, switched off, the page
+     * hidden): not by `close()` nor by a new `connect()`. The listeners of the connection end with it. */
+    connect(device: string, closed?: () => void): Promise<void>;
+    read(from: BleTarget): Promise<ArrayBuffer>;
+    /** Up to 512 bytes. */
+    write(to: BleTarget, data: ArrayBuffer | ArrayBufferView): Promise<void>;
+    /** `fn` gets each value the device sends. Gives back what turns `fn` off; `close()` and a new `connect()` do too. */
+    listen(to: BleTarget, fn: (data: ArrayBuffer) => void): Promise<() => void>;
+    close(device: string): Promise<void>;
+}
+/** The phone's features for this device (28/12/2026, spec recursos-1.md §5): only in ThingFace's app, only what the
+ * product declares, and only with the person's permission. Elsewhere (the portal, a public page, the board's own page, a
+ * guest's link, an app of before) `status()` says `unavailable` for all, `request()` gives `unavailable`, and the others fail with
+ * the DevuiError `UNAVAILABLE`. The app says what there is with its port: await `connect()` first, or use `on()`.
+ * The calls fail with: `GESTURE` (`request()`, `location.once()`, `sos.open()` and `ble.pick()` go in the handler of a tap;
+ * the others need none), `HIDDEN` (the page is out of sight), `DENIED` (also while the state is `ask`: only `request()` asks the
+ * person), `SUSPENDED`, `RATE_LIMITED` (30 a minute, one of each at a time; Bluetooth after the choice apart, 20 a second),
+ * `BUSY`, `TIMEOUT`, or `INVALID`, whose `message` says the field and why. */
+export interface Phone {
+    /** The state of each feature, now. */
+    status(): PhoneStatus;
+    /** One of them changed; `fn` gets what `status()` gives. Gives back what turns it off. */
+    on(fn: (status: PhoneStatus) => void): () => void;
+    /** The app asks the person, in its own screen; resolves with the new state. */
+    request(feature: PhoneFeature): Promise<PhoneState>;
+    readonly alarms: {
+        /** The page's whole list, up to 64, in the place of the one before (`[]` clears it); apart from the list the board sends. */
+        set(list: PhoneAlarm[]): Promise<{
+            n: number;
+        }>;
+    };
+    readonly location: {
+        /** One reading. */
+        once(): Promise<PhonePosition>;
+    };
+    readonly sos: {
+        /** Opens the app's screen, where the person holds a button to call for help: it never calls by itself. */
+        open(): Promise<void>;
+    };
+    readonly ble: PhoneBle;
+}
+/** The module `devui contract gen` writes for the page (P95, contrato-1.md): the contract's name and every version published,
+ * as data. A field is `[name, type, to, extra]`: `to` is 1 (screen), 2 (history) or 3 (both), and `extra` the `scale` of
+ * a decimal, the `values` of an enum, or null. */
+export interface Contract {
+    name: string;
+    versions: {
+        [version: string]: ContractVersion;
+    };
+}
+export interface ContractVersion {
+    /** The SHA-256 of the contract, in hex: a state is only read by the very contract the device has. */
+    hash: string;
+    fields: readonly (readonly unknown[])[];
+    /** A field goes to the history alone: the samples do not come live, and `history()` reads them again each minute. */
+    historyOnly?: boolean;
+    screen?: unknown;
+    history?: unknown;
+}
+export interface ContractMeta {
+    /** It came from the device in this connection; false for the state the cloud kept (`lastKnown`). */
+    live: boolean;
+    /** When it came, in ms since 1970 by the browser's clock. */
+    at: number;
+    /** The version of the contract the device uses. */
+    version: number;
+}
+/** The device's state by its contract. The object has every field of the screen, `group.field` as `{group: {field}}`; a
+ * decimal or a float with no value is null, `bytes` is a Uint8Array, and a `countdown` and a `countup` go on by
+ * themselves: they are of the moment `current` is read, or `state` fires. */
+export interface ContractState<S = Record<string, unknown>> {
+    /** Null until the first state, and while `outdated`. A new object at each read. */
+    readonly current: S | null;
+    /** A message was lost: `current` waits for the whole state, already asked for. */
+    readonly behind: boolean;
+    /** The device uses a version, or a content, neither the page nor the cloud knows: the page is to be updated. */
+    readonly outdated: boolean;
+    /** Each state, the one already there for who comes later, and each sign of life with nothing changed. */
+    on(ev: "state", fn: (state: S, meta: ContractMeta) => void): () => void;
+    on(ev: "outdated", fn: () => void): () => void;
+}
+/** `last` (`"8h"`, or ms), up to now and going on live; or `from`, in ms since 1970 or a Date, up to `to`: with no `to`,
+ * live too. */
+export interface HistoryOptions {
+    last?: string | number;
+    from?: number | Date;
+    to?: number | Date;
+    /** About how many points the cloud may reduce a long interval to (more than 6,000 samples), from 2 to 2,000: see `min` and
+     * `max` of the point. */
+    points?: number;
+}
+export interface HistoryPoint {
+    /** ms since 1970: the device's time, by the cloud; of a point that came live, its arrival. */
+    t: number;
+    /** The start of the device the sample is of, and its number in it, which goes up by one: a jump is a sample lost. */
+    series: number;
+    n: number;
+    /** By the field's name (`"heat.relay"`). */
+    values: {
+        [field: string]: unknown;
+    };
+    /** The board did not know the time of the sample: `t` is an estimate, from the points around it. */
+    approx?: boolean;
+    /** Only in an interval the cloud reduced (`points`): the point is a stretch of time, `t` its start, `n` and `values` of its
+     * last sample, and here the least and the greatest value of each field that is a number. */
+    min?: {
+        [field: string]: unknown;
+    };
+    max?: {
+        [field: string]: unknown;
+    };
+}
+export interface HistoryMeta {
+    /** The call is of a sample that came live. */
+    live: boolean;
+    /** The last stretch that stayed without samples after the live join (ms, the points around it); null: none. */
+    gap: {
+        from: number;
+        to: number;
+    } | null;
+    /** Why the cloud did not answer, or null: UNAVAILABLE (no history here: the board's own page, a public page, an app's,
+     * or a cloud of before), FORBIDDEN, INVALID (a field that has no history, an interval out of shape, no `contract()`
+     * before), and the others of `s.db`. A passing one is tried again by itself. */
+    error: DevuiError | null;
 }
 /** What a send or request fails with: `code` is one of the §7.6 names, or `E<number>` for one this version lacks. */
 export declare class DevuiError extends Error {
@@ -443,6 +639,35 @@ export interface ConnectOptions {
     maxFrame?: number;
     maxMsg?: number;
 }
+/** How a page of a schema talks to a board from before it, one that speaks JSON or has a contract of `format` 1 (whose state is
+ * read by the contract: there, only the commands come from here). The rest of the page is the same for every board. */
+export interface ThingAdapter {
+    /** What the board's message says of the state, as the schema has it (`{ lampada: { intensidade: 125 } }`): only the fields it
+     * has, over the ones known. Nothing: the message is no state. */
+    state?(message: Message): object | null | undefined;
+    /** What the page asks a board that only tells its state when asked: the answer goes to `state`. */
+    ask?: Message;
+    /** The command the board knows for a change of the state (`{ lampada: { intensidade: 125 } }`). Nothing: it has none. */
+    set?(change: any): Message;
+    /** The command for each action, by its whole name (`"portao.abrir"`); the board has only the ones here. */
+    actions?: {
+        [name: string]: (params: any) => Message;
+    };
+    /** What the board's answer to a command means: `true`, done; an object, done, and what the action returns; `false`, or a text
+     * with the reason, a refusal. Anything else (`undefined`, `null`, a number, a list) says neither, and the call fails with
+     * the code `adapter`. It may be a Promise of one of these. Without `reply` the page waits for no answer, only for the board to
+     * get the command. `name` is the action's, and null of a change. */
+    reply?(answer: Message, name: string | null): unknown;
+    /** The action to the front there is in a message, as `["portao.abrir", { tempo: 5 }]`. Nothing: there is none. */
+    event?(message: Message): [name: string, params?: object] | null | undefined;
+}
+/** The options of `connect()` with a schema. */
+export interface ThingOptions extends ConnectOptions {
+    /** For the boards from before the schema; with more than one device, one for each alias. */
+    adapter?: ThingAdapter | {
+        [alias: string]: ThingAdapter;
+    };
+}
 export declare class Device {
     #private;
     state: State;
@@ -487,6 +712,12 @@ export declare class Device {
     /** On an app's page (F3 T10.3, spec §13d): the device of `alias`, with this same shape; null for an alias the token
      * did not reach (no link of its owner, or the link revoked) and on a device's page. */
     device(alias: string): Device | null;
+    /** The device's state by its binary contract (P95): `contract` is the module `devui contract gen` made. The same contract
+     * gives the same state. A device that talks JSON gives none, and `on('message')` goes on the same. */
+    contract<S = Record<string, unknown>>(contract: Contract): ContractState<S>;
+    /** The history of one or more fields, by the last `contract()` that has them: `fn` gets every point, first with what the
+     * cloud kept and then with each live sample at the end. Gives back what turns it off. */
+    history(fields: string | readonly string[], opts: HistoryOptions, fn: (points: HistoryPoint[], meta: HistoryMeta) => void): () => void;
     /** The direct channel (spec §13p): heavy data straight between this page and the device's program, by WebRTC, up to 4 MB a
      * message, instead of through the cloud. One per device: asked again while there is one, it is the same. Rejects with
      * DIRECT_UNSUPPORTED, DIRECT_FORBIDDEN, DIRECT_BLOCKED or DIRECT_QUOTA, or OFFLINE and the others of `send`. */
@@ -501,6 +732,24 @@ export declare const route: Route;
 /** Whether the person sees the page. Import it as `import * as tf from "/_devui/v1.js"` and use `tf.visible?.on(…)`:
  * `import { visible }` stops the whole page where the lib is older than it. */
 export declare const visible: Visible;
+/** The phone's alarm, location, call for help and Bluetooth, in the app. Import it as `import * as tf from "/_devui/v1.js"`
+ * and use `tf.phone?.status()`: `import { phone }` stops the whole page where the lib is older than it. */
+export declare const phone: Phone;
+/** The device by its schema: `schema` is the module `devui schema gen` makes, and what comes is its `thing`: `thing.state`,
+ * `thing.set()`, each action as a method, `thing.on`, and in `thing.tf` the `Device` of always. */
+export declare function connect<T = Device>(schema: {
+    readonly __thing?: T;
+}, opts?: ThingOptions): Promise<T>;
+/** On a page of several devices, the schema of each alias: a `thing` for each, or null for the one that is not linked. */
+export declare function connect<M extends {
+    readonly [alias: string]: {
+        readonly __thing?: unknown;
+    };
+}>(schemas: M, opts?: ThingOptions): Promise<{
+    [A in keyof M]: (M[A] extends {
+        readonly __thing?: infer T;
+    } ? T : never) | null;
+}>;
 /** Opens the device's channel; resolves once the first attempt settles (online or offline after the WELCOME, online
  * on a relay of the F0, reconnecting, or closed). */
 export declare function connect(opts?: ConnectOptions): Promise<Device>;

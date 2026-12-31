@@ -102,6 +102,134 @@ const { groups } = await dev.db.table('creditos').aggregate({
 });
 ```
 
+The binary contract (P95; `docs/protocol/contrato-1.md` of the hub): a device whose firmware uses a contract sends only the
+values, and the page reads them with the module `devui contract gen` makes. `s.contract(contract)` gives the state as an
+object, `s.history(fields, range, fn)` the history the cloud kept, joined with what comes live. Both are in `contract.js`, a
+file apart that `v1.js` loads at the first use (`src/contract.ts`; ceiling of its own in `npm run size`).
+
+```js
+import contract from './thermostat_contract.js'; // { name, versions: { "2": { hash, fields: [[name, type, to, extra]], … } } }
+
+const state = dev.contract?.(contract); // undefined where the lib is older
+state?.on('state', (s, meta) => mostrar(s.temperature, s.heat.relay, meta.live)); // always the whole object
+state?.on('outdated', () => avisar('página desatualizada'));
+
+const off = dev.history?.('temperature', { last: '8h' }, (points, { gap, error }) => desenhar(points));
+```
+
+- `state.current` is computed at each read: a `countdown` and a `countup` go on from the arrival. With `meta.live` false it is
+  the state the cloud kept (`lastKnown`): shown, but no change is applied before a whole state of this connection.
+- `state.behind`: a message was lost. The lib asks for the whole state 1.5 s later and then every 3 s: who may send, with
+  the 1-byte message `0xDF`, which the SDK keeps for itself; who may not, with the frame `WANT_STATE` (0x76) to the relay.
+  In the vault mode the relay has no state to give, and the tunnel (`src/vault.ts`) keeps that frame: it does the handshake again
+  in the same channel, and the board says the whole state to who comes in. At most once every 10 s, twice as long each time while no
+  whole state comes (up to 320 s), and not while a request waits for its answer (up to 30 s), which the board would drop.
+- `state.outdated`: the device uses a version, or a content, the page does not have. The lib first asks the cloud for it, once
+  at `/_devui/contract/<first 8 hex of the hash>-<version>.json` (the shape of the module, one version, with its `name` and
+  `version`; the whole hash, the name and the number have to match), never on the board's own page. Only a 404, or a content
+  that does not match, makes it `outdated`: with no answer (the network, a 5xx) the lib says nothing and asks again after
+  2, 4, 8… s, up to a minute. While `outdated` holds, `state.current` is null: what was there is of another contract.
+- `contract.js` that did not load is tried again after 1, 2, 4… s, up to a minute, until the device closes; from the fourth
+  failure on, `history()` says `UNAVAILABLE`, and starts by itself when it comes.
+- A device that talks JSON gives no state, and `on('message')` is the same for everyone, contract or not.
+- `history()`: `{ last }` or `{ from, to }`, and `points` to reduce a long interval. `fn` gets every point, first the
+  stored part and then with each live sample at the end: `{ t, series, n, values: { temperature } }`. A hole is read again
+  every 10 s for up to 70 s, and then `meta.gap` says where it is. Where the samples do not come live (a contract with a
+  field of the history alone, packets with `live` off), the cloud is read again. `meta.error` is a `DevuiError`:
+  `UNAVAILABLE` on the board's own page, a public page, an app's page and a cloud of before; `INVALID` with no `contract()`
+  before it or a field with no history. A passing one is tried again, from the page of the answer where the read stopped;
+  `fn` has the points that came until then. A read of more than 50 pages goes on 10 s later, with `error` null meanwhile.
+- A point with `approx: true` is of a sample the board had no hour for: its `t` is an estimate, between its neighbours. With
+  `points` (2 to 2,000) and more than 6,000 samples in the interval, each stored point is a stretch of time: `t` its start,
+  `values` and `n` of its last sample, and `min` and `max` with the extremes of each field that is a number.
+
+The schema (`docs/protocol/contrato-2.md` of the hub): one file says the state and the actions of the device, and `devui schema
+gen` makes the board's code and the page's module, `casa.js`. `connect(casa)` gives the device by it, in `thing.js`, a file
+apart that `v1.js` loads only then (`src/thing.ts`; ceiling of its own in `npm run size`). `connect(options)` is as before.
+
+```js
+import { connect } from '/_devui/v1.js';
+import casa from './casa.js';
+
+const thing = await connect(casa);                      // connect(casa, options): the options of always, and `adapter`
+thing.state.lampada.intensidade;                        // the value of now; null before the first state, and never an error
+await thing.set({ lampada: { intensidade: 125 } });     // whole or not at all; resolves with the new state already here
+await thing.portao.abrir({ tempo: 5 });                 // an action: gives back what the board returns
+thing.on.portao.abrir = ({ tempo }) => avisar(tempo);   // an action the board sends to the pages
+thing.on.state = (s) => desenhar(s);                    // each state; on.online = (yes) => …; on.outdated = () => …
+thing.can('portao.abrir');                              // the board has it, and this person may
+thing.history('temperatura', { last: '8h' }, desenhar); // as s.history()
+thing.tf;                                               // the Device of always: user, files, db, storage, close()
+```
+
+- A function put in `on.state`, `on.online` or `on.outdated` hears at once what already holds. A name that is not in the schema
+  throws where it is written.
+- A request waits for the board's state of this connection, up to 10 s, and then has its own deadline: the action's `timeout`, or
+  10 s. With the board offline it fails at once, and so does what was on its way when the board fell. Nothing is kept for later.
+- What fails has a `code`: `refused` (with the schema's `reason`), `invalid` (with the `field`), `busy`, `role`, `outdated`,
+  `unsupported`, `timeout`, `pending`, `restarted` or `offline` (and `adapter`, below, with a board from before the schema); its
+  `message` says what to do. `timeout`, and an `offline` in the middle, do not prove that nothing was done: show the state, not
+  what was asked. Of an action of `once`, `error.retry()` repeats the very same call, and the board never does it twice; one it
+  had done comes with `repeated: true`.
+- Page and board of different versions: the module has every version published, and each board is spoken to in its own.
+- An app's page: `connect({ portao: esquemaPortao, caixa: esquemaCaixa })` gives a `thing` for each alias, or null for the one
+  that is not linked.
+
+A page with attributes needs no code for the rest (`src/bind.ts`, in `bind.js`, loaded only when the page has one of them,
+also one that comes later):
+
+```html
+<span tf="temperatura"></span>                          <!-- the value, with the places, the unit and the person's language -->
+<input type="range" tf="lampada.intensidade">           <!-- shows and changes; min, max and step come from the schema -->
+<input type="range" tf="lampadas.56.intensidade" tf-live>  <!-- an item of a list; sends during the movement, 3 a second -->
+<span tf="portao.aberto" tf-true="Aberto" tf-false="Fechado"></span>
+<button tf-action="portao.abrir" tf-param-tempo="5">Abrir</button>  <!-- or tf-param-tempo="#campo", from another field -->
+<div tf-device="portao">…</div>                         <!-- of which device, on a page of several -->
+```
+
+A control is the person's while it is moved and until the answer; then it shows the board's value, whatever the answer was. It
+is locked with the board offline, before its state and for who may not change it; a button also leaves the page when the
+board is known not to have the action. The radios with the same `tf` are one control. A name that is not in the schema goes to
+the console.
+
+What failed (refused, out of the range, no answer, or the board gone with the control in the person's hand) is told by the
+event `tf-error` of the control or of the button, already with the board's value back in it. The event goes up the page, so one
+function hears them all, or only those of a part of it. Its `detail` is the error of `thing.set()` and of the actions: `code`,
+`reason` (the schema's), `field`, and a `message` in Portuguese for who writes the page. To show it to the person, in your words:
+
+```html
+<p id="aviso" role="status"></p>
+<script type="module">
+  const motivos = { sem_energia: 'O portão está sem energia.', offline: 'A placa está sem conexão.', timeout: 'A placa não respondeu.' };
+  document.addEventListener('tf-error', (e) => {
+    const { code, reason, field } = e.detail;            // e.target: the control or the button
+    aviso.textContent = motivos[reason ?? code] ?? `Não deu certo (${field ?? reason ?? code}).`;
+  });
+</script>
+```
+
+A board from before the schema works on the same page, with an `adapter`: how its JSON is read, and what its commands are. For
+a board with a contract of `format` 1, the state comes by the contract, and only the commands by the adapter. That board knows
+neither the roles nor the ranges of the schema, so the page checks them before the command goes.
+
+```js
+const thing = await connect(casa, {
+  adapter: {
+    state: (m) => m.temp === undefined ? null : { temperatura: m.temp, lampada: { intensidade: m.luz } }, // null: it is no state
+    set: ({ lampada }) => ({ cmd: 'luz', valor: lampada.intensidade }),
+    actions: { 'portao.abrir': ({ tempo }) => ({ cmd: 'abrir', s: tempo }) },
+    reply: (r) => r.r === 'ok' || (r.motivo ?? false), // true: done; a text (the reason), or false: refused
+    event: (m) => m.evento === 'abriu' ? ['portao.abrir', { tempo: m.s }] : null,
+    ask: { ler: 'estado' },                        // for a board that only tells its state when asked
+  },
+}); // on an app's page, one for each alias: { adapter: { portao: {…} } }
+```
+
+`reply` always says one of the two: `true` for done (or an object, which the action gives back), `false` for refused (or a text,
+the `reason`). Anything else, as a list, or the `undefined` of a field the answer does not have, is a mistake of the adapter: the
+call fails with the code `adapter`, which, as `timeout`, does not say whether the board did it. Without `reply`, the delivery to
+the board is enough.
+
 An app's page (F3, spec §13d of devui.1: one UI of the account for several devices, each linked by its owner) gets
 the same session, and its devices in `s.devices` (the aliases its token reached, in order) and `s.device(alias)`: a
 `Device` of the same shape for each, with the user's role on that device (the lesser of the role in the app and the
@@ -171,6 +299,65 @@ otherwise, so a page never stays paused by the word of a port that is gone. With
 page) it follows `document.hidden` alone, and with no `document` it is `true`. The channel stays open out of sight: the
 5 min that close it are of `document.hidden`.
 
+The phone's features (`phone`; proposal P96 of 28/12/2026, spec `docs/protocol/recursos-1.md` §5 in `thingface-hub`): in ThingFace's app,
+the page uses the phone's alarm, one reading of its location, its Bluetooth and the screen that calls for help. Only what
+the device's **product** declares, and only with the person's permission. In the page of an application with several devices it is what the
+application declares, once for all of them: `alarm`, `location` and `ble`. Everywhere else (the portal, a public page, the
+board's own page, a guest's link, an app of before) each feature is `unavailable`, and nothing of the page breaks.
+
+```js
+import * as tf from '/_devui/v1.js'; // never `import { phone }`: it stops the whole page where the lib is older
+
+const dev = await tf.connect();                            // the app says what there is with the port: read it after this
+const mostrar = (s) => { botao.hidden = s.alarm === 'unavailable'; };
+mostrar(tf.phone?.status() ?? { alarm: 'unavailable' });   // { notice, alarm, alert, location, sos, ble }
+tf.phone?.on(mostrar);                                     // each change
+
+botao.onclick = async () => {                              // in the tap itself: the app refuses a call without one
+  if (await tf.phone.request('alarm') !== 'granted') return; // the app's own screen asks the person
+  await tf.phone.alarms.set([
+    { id: 'remedio', text: 'Remédio das 8', time: '08:00', days: [1, 2, 3, 4, 5], route: 'remedios/1' },
+    { id: 'consulta', text: 'Consulta', note: 'Leve os exames', at: Math.floor(quando.getTime() / 1000) },
+  ]);
+};
+```
+
+- **States:** `granted`; `ask` (`request()` may change it); `denied` (refused twice: only the app's settings change it);
+  `suspended` (by ThingFace); `unavailable`. `request()` resolves with the new one; keep a `default` for another.
+- **`alarms.set(list)`** gives the phone the page's whole list, up to 64 alarms, in the place of the one before (`[]`
+  clears it), and answers `{ n }`. It is apart from the list the board sends. An alarm has an `id` (1 to 16 of `a-z`, `0-9` and `-`, once in
+  the list), a `text` and an optional `note` (1 to 60 characters), an optional `route` as `route.go()` takes it, and either `at`, in whole
+  **seconds** since 1970, or `time` (`"HH:MM"`, in the phone's time zone) with `days` (1 is Monday, 7 is Sunday). A list out
+  of that fails with `INVALID` before the app sees it, and the error's `message` says where: `INVALID: alarms[1].days: …`.
+- **`location.once()`** gives `{ lat, lon, accuracy_m, at }`, `at` in seconds since 1970. **`sos.open()`** opens the app's screen, where the
+  person holds a button to call for help: it never calls by itself.
+- **`ble`**: `pick()` opens the app's choice and gives `{ device, name }`, good for this load of the page and until another
+  choice; then `connect(device, closed)`, `read({ device, service, char })` (an `ArrayBuffer`), `write({ … }, bytes)` (up to 512 bytes),
+  `listen({ … }, fn)`, which gives back what turns `fn` off, and `close(device)`. One connection at a time. `closed`, optional, is
+  called once when the connection ends without the page asking for it. Leaving the screen, or hiding it, ends it too: connect
+  again, and listen again, when `visible` turns `true`.
+- **Refusals** are a `DevuiError`: `UNAVAILABLE`, `GESTURE` (no tap in the last 5 s; only `request()`, `location.once()`,
+  `sos.open()` and `ble.pick()` want one), `HIDDEN` (the page is out of sight), `DENIED` (refused, or not asked yet: only `request()`
+  asks), `SUSPENDED`, `RATE_LIMITED` (30 a minute, one of each at a time; Bluetooth after the choice has its own, 20 a second),
+  `BUSY`, `INVALID` and `TIMEOUT` (30 s; 5 min for `request()` and `ble.pick()`, which wait for the person). In Bluetooth also
+  `CLOSED` (the connection ended) and `FAILED` (the device refused).
+
+```js
+escolher.onclick = async () => {
+  if (await tf.phone.request('ble') !== 'granted') return;
+  const { device } = await tf.phone.ble.pick();             // the tap is of the choice: nothing after it wants another
+  await tf.phone.ble.connect(device, () => mostrarFim());   // out of reach, switched off, or the page hidden
+  const peso = { device, service: '181d', char: '2a9d' };
+  await tf.phone.ble.listen(peso, (b) => mostrarPeso(new DataView(b).getUint16(1, true) * 0.005));
+};
+```
+
+On the port it is `devui:phone`, with `v: 1`: the app's announcement (`features`, only the declared ones), the page's requests
+(an `id`, the `op` and its fields), the answers (the same `id`, with a `value` or an `error`) and the app's events (`event`: `ble`, what
+the Bluetooth device sent, and `ble_closed`). `src/phone-port.ts` is in `v1.js`;
+the calls are in `phone.js` (`src/phone.ts`), a file apart that `v1.js` loads only when an announcement comes, before the tap
+(ceiling of its own in `npm run size`). The simulator has a pretend phone (`sim/portal-phone.js`; `sim/README.md`). The platform has to serve it at `/_devui/phone.js`, beside `contract.js` and `direct.js`.
+
 The npm package `@thingface/devui` carries the types of `api/v1.d.ts` only, with no code and no dependencies (`types/`):
 `npm run types`, after the build, makes it in `dist/types`, checks it with `npm pack --dry-run` and installs its tarball
 in an empty project, where a page is checked against it. It is not published from here.
@@ -196,6 +383,10 @@ device's script. `test/sim.test.ts` runs that page against the simulator (the ac
 protocol (the control). `npm run sim-pack`, after `npm run build`, makes the npm package `@thingface/devui-sim` in
 `dist/sim` (with `bin` `devui-sim` and the built lib), checks it with `npm pack --dry-run`, installs its tarball in an
 empty project and runs it there; it is not published from here. Its use is in `sim/README.md`.
+
+`npm run browser` opens pages of the schema's attributes in this simulator with Google Chrome, by the mouse and by emulated
+touch (`test/browser/`): dragging, typing, the refusals, the board that falls, two devices. It needs Chrome and Playwright for
+Python, and is not part of `npm test`.
 
 ## Frozen v1 API
 

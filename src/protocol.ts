@@ -60,7 +60,7 @@ export function parseTlvs(payload: Uint8Array): Tlv[] | null {
 
 /** One TLV, ready to append to a payload. */
 export function encodeTlv(type: number, value: Uint8Array): Uint8Array {
-  if (value.length > 0xffff) throw new RangeError("TLV value longer than 65535 bytes");
+  if (value.length > 0xffff) throw new RangeError("TLV too long");
   const out = new Uint8Array(3 + value.length);
   out[0] = type;
   out[1] = value.length & 0xff;

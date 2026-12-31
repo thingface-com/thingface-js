@@ -1,0 +1,391 @@
+# contrato-1.vec: GERADO por gen_contrato.py (contrato-1.md, P95). Não edite.
+# contract: source (JSON) -> canon, hash e sample (bytes no pior caso), ou refuse <código>.
+# message: um contrato, os valores (state, JSON) e o que se escreve; bytes é a mensagem que sobe, tabs a que chega às telas.
+# reader: um leitor novo; cada read dá whole|changed|same|missed|outdated|refused e o estado inteiro da tela.
+
+contract full
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  canon {"fields":[{"name":"temperature","null":true,"scale":100,"to":3,"tolerance":10,"type":"decimal","urgent":false},{"name":"heat.relay","to":3,"type":"bool","urgent":true},{"name":"heat.state","to":1,"type":"enum","urgent":true,"values":["off","waiting","on"]},{"name":"heat.wait_s","to":1,"type":"countdown","urgent":false},{"name":"uptime_s","to":1,"type":"countup","urgent":false},{"name":"wifi_rssi","to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","to":1,"type":"ipv4","urgent":false},{"max":12,"name":"note","to":1,"type":"text","urgent":false}],"format":1,"history":{"buffer":2048,"every":120000,"guest":"none","keep":28800000,"live":true,"send":null},"name":"thermostat","screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  hash 6faecd8be0555ae72f6ba48dd9b9dc8c52f8ee35103f1798779f785377d109db
+  sample 3
+end
+
+contract private
+  source {"format":1,"name":"energy","version":7,"screen":{"every":"4s","alive":"10s","whole":"20s","idle":"5min"},"history":{"every":"2s","keep":"30d","buffer":"app","send":{"time":"1min","samples":20},"guest":"read","live":false},"fields":[{"name":"power","type":"float","tolerance":0.5,"to":["screen","history"]},{"name":"presence","type":"bool","to":["history"]},{"name":"raw","type":"bytes","max":64,"to":["history"]},{"name":"total","type":"decimal32","scale":1000}]}
+  canon {"fields":[{"name":"power","to":3,"tolerance":"0000003f","type":"float","urgent":false},{"name":"presence","to":2,"type":"bool"},{"max":64,"name":"raw","to":2,"type":"bytes"},{"name":"total","null":false,"scale":1000,"to":1,"tolerance":0,"type":"decimal32","urgent":false}],"format":1,"history":{"buffer":-1,"every":2000,"guest":"read","keep":2592000000,"live":false,"send":{"bytes":0,"samples":20,"time":60000}},"name":"energy","screen":{"alive":10000,"every":4000,"idle":300000,"whole":20000},"version":7}
+  hash 3fb8dad791298236a67ebf41805d02d7ba00a8e02bb384d717542c8edd8a9769
+  sample 71
+end
+
+contract types
+  source {"format":1,"name":"types","version":65535,"screen":{"every":"500ms"},"fields":[{"name":"int8","type":"int8"},{"name":"uint8","type":"uint8"},{"name":"int16","type":"int16"},{"name":"uint16","type":"uint16"},{"name":"int32","type":"int32"},{"name":"uint32","type":"uint32"},{"name":"f","type":"float"},{"name":"d","type":"decimal","scale":10},{"name":"dn","type":"decimal","scale":1,"null":true},{"name":"d32","type":"decimal32","scale":1000000,"null":true},{"name":"b","type":"bytes","max":3900},{"name":"t","type":"text","max":4}]}
+  canon {"fields":[{"name":"int8","to":1,"tolerance":0,"type":"int8","urgent":false},{"name":"uint8","to":1,"tolerance":0,"type":"uint8","urgent":false},{"name":"int16","to":1,"tolerance":0,"type":"int16","urgent":false},{"name":"uint16","to":1,"tolerance":0,"type":"uint16","urgent":false},{"name":"int32","to":1,"tolerance":0,"type":"int32","urgent":false},{"name":"uint32","to":1,"tolerance":0,"type":"uint32","urgent":false},{"name":"f","to":1,"tolerance":"00000000","type":"float","urgent":false},{"name":"d","null":false,"scale":10,"to":1,"tolerance":0,"type":"decimal","urgent":false},{"name":"dn","null":true,"scale":1,"to":1,"tolerance":0,"type":"decimal","urgent":false},{"name":"d32","null":true,"scale":1000000,"to":1,"tolerance":0,"type":"decimal32","urgent":false},{"max":3900,"name":"b","to":1,"type":"bytes","urgent":false},{"max":4,"name":"t","to":1,"type":"text","urgent":false}],"format":1,"history":null,"name":"types","screen":{"alive":30000,"every":500,"idle":0,"whole":60000},"version":65535}
+  hash 1f407084dd3e996ae60738019e11f8f45819a5d79dd81cf7d6426621d8c40eda
+  sample 0
+end
+
+contract sem send, menos de 1 min: pacote de 1 min
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"6s","keep":"8h","buffer":"8KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  canon {"fields":[{"name":"temperature","null":true,"scale":100,"to":3,"tolerance":10,"type":"decimal","urgent":false},{"name":"heat.relay","to":3,"type":"bool","urgent":true},{"name":"heat.state","to":1,"type":"enum","urgent":true,"values":["off","waiting","on"]},{"name":"heat.wait_s","to":1,"type":"countdown","urgent":false},{"name":"uptime_s","to":1,"type":"countup","urgent":false},{"name":"wifi_rssi","to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","to":1,"type":"ipv4","urgent":false},{"max":12,"name":"note","to":1,"type":"text","urgent":false}],"format":1,"history":{"buffer":8192,"every":6000,"guest":"none","keep":28800000,"live":true,"send":{"bytes":0,"samples":0,"time":60000}},"name":"thermostat","screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  hash 674871715ff5865155bbfb3fd7f319f5bafafcc9e12356d6da7260aa86377bd5
+  sample 3
+end
+
+contract sem send, 1 min: na hora
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"1min","keep":"8h","buffer":"8KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  canon {"fields":[{"name":"temperature","null":true,"scale":100,"to":3,"tolerance":10,"type":"decimal","urgent":false},{"name":"heat.relay","to":3,"type":"bool","urgent":true},{"name":"heat.state","to":1,"type":"enum","urgent":true,"values":["off","waiting","on"]},{"name":"heat.wait_s","to":1,"type":"countdown","urgent":false},{"name":"uptime_s","to":1,"type":"countup","urgent":false},{"name":"wifi_rssi","to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","to":1,"type":"ipv4","urgent":false},{"max":12,"name":"note","to":1,"type":"text","urgent":false}],"format":1,"history":{"buffer":8192,"every":60000,"guest":"none","keep":28800000,"live":true,"send":null},"name":"thermostat","screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  hash efabcfbcce5c1b30b186068118628dfcd0fd9538bce95cf598e9304f09d681b5
+  sample 3
+end
+
+contract send now, menos de 1 min: na hora
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"6s","keep":"8h","buffer":"8KB","send":"now"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  canon {"fields":[{"name":"temperature","null":true,"scale":100,"to":3,"tolerance":10,"type":"decimal","urgent":false},{"name":"heat.relay","to":3,"type":"bool","urgent":true},{"name":"heat.state","to":1,"type":"enum","urgent":true,"values":["off","waiting","on"]},{"name":"heat.wait_s","to":1,"type":"countdown","urgent":false},{"name":"uptime_s","to":1,"type":"countup","urgent":false},{"name":"wifi_rssi","to":1,"tolerance":4,"type":"int8","urgent":false},{"name":"ip","to":1,"type":"ipv4","urgent":false},{"max":12,"name":"note","to":1,"type":"text","urgent":false}],"format":1,"history":{"buffer":8192,"every":6000,"guest":"none","keep":28800000,"live":true,"send":null},"name":"thermostat","screen":{"alive":30000,"every":2000,"idle":0,"whole":60000},"version":2}
+  hash 087f2cc9b0437eda16e3ea909849c95c2e79d54ed2f41fb72bc9c2191b401f6f
+  sample 3
+end
+
+contract chave desconhecida
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}],"extra":1}
+  refuse unknown_key
+end
+
+contract formato 2
+  source {"format":2,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_format
+end
+
+contract versão 0
+  source {"format":1,"name":"thermostat","version":0,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_version
+end
+
+contract nome com maiúscula
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"Temp","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_name
+end
+
+contract dois pontos no nome
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"a.b.c","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_name
+end
+
+contract nome repetido
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"note","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse repeated_name
+end
+
+contract campo e grupo
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"heat","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse repeated_name
+end
+
+contract tipo desconhecido
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"int64","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_type
+end
+
+contract decimal sem escala
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_scale
+end
+
+contract escala 7
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":7,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_scale
+end
+
+contract opção de outro tipo
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"],"scale":10},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse option_not_allowed
+end
+
+contract contagem no histórico
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown","to":["history"]},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse history_type
+end
+
+contract destino vazio
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":[]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_to
+end
+
+contract tolerância quebrada em inteiro
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":1.5},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_tolerance
+end
+
+contract texto de 255
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":255}]}
+  refuse bad_max
+end
+
+contract histórico sem campo
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1},{"name":"heat.relay","type":"bool","urgent":true},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse history_mismatch
+end
+
+contract campo sem histórico
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse history_mismatch
+end
+
+contract tela mais rápida que 200 ms
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"100ms"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_every
+end
+
+contract sinal de vida menor que a tela
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"10s","alive":"5s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_alive
+end
+
+contract frequências não múltiplas
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"7s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse not_multiple
+end
+
+contract memória pequena
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"1s","keep":"8h","buffer":"256B"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse buffer_small
+end
+
+contract pacote maior que a memória
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB","send":{"samples":400}},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse buffer_small
+end
+
+contract pacote vazio
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB","send":{}},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_send
+end
+
+contract formato 1.0
+  source {"format":1.0,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_format
+end
+
+contract escala 100.0
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100.0,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_scale
+end
+
+contract tolerância fora dos 32 bits
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal32","scale":1000000,"null":true,"tolerance":3000,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12}]}
+  refuse bad_tolerance
+end
+
+contract tela grande
+  source {"format":1,"name":"thermostat","version":2,"screen":{"every":"2s"},"history":{"every":"2min","keep":"8h","buffer":"2KB"},"fields":[{"name":"temperature","type":"decimal","scale":100,"null":true,"tolerance":0.1,"to":["screen","history"]},{"name":"heat.relay","type":"bool","urgent":true,"to":["screen","history"]},{"name":"heat.state","type":"enum","values":["off","waiting","on"],"urgent":true},{"name":"heat.wait_s","type":"countdown"},{"name":"uptime_s","type":"countup"},{"name":"wifi_rssi","type":"int8","tolerance":4},{"name":"ip","type":"ipv4"},{"name":"note","type":"text","max":12},{"name":"blob","type":"bytes","max":3999}]}
+  refuse screen_large
+end
+
+contract amostra grande
+  source {"format":1,"name":"energy","version":7,"screen":{"every":"4s","alive":"10s","whole":"20s","idle":"5min"},"history":{"every":"2s","keep":"30d","buffer":"app","send":{"time":"1min","samples":20},"guest":"read","live":false},"fields":[{"name":"power","type":"float","tolerance":0.5,"to":["screen","history"]},{"name":"presence","type":"bool","to":["history"]},{"name":"raw","type":"bytes","max":3999,"to":["history"]},{"name":"total","type":"decimal32","scale":1000}]}
+  refuse sample_large
+end
+
+message completo
+  contract full
+  state {"temperature":27.375,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  write {"kind":"whole","number":65535,"series":7}
+  bytes d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  tabs d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+end
+
+message mudança, e o número dá a volta
+  contract full
+  state {"temperature":27.375,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  write {"kind":"changed","number":0,"changed":["wifi_rssi"]}
+  bytes d10200000020ba
+  tabs d10200000020ba
+end
+
+message nada mudou
+  contract full
+  state {"temperature":27.375,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  write {"kind":"same","number":0}
+  bytes d102000000
+  tabs d102000000
+end
+
+message amostra e mudança: o campo comum só na amostra
+  contract full
+  state {"temperature":-0.005,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  write {"kind":"changed","number":1,"sample":[70000,1234567],"changed":["temperature","note"]}
+  bytes d37011010087d612000300ffff0102000100800178
+  tabs d37011010087d612000300ffff0102000100800178
+end
+
+message amostra sem outra mudança
+  contract full
+  state {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  write {"kind":"same","number":2,"sample":[70001,1354567]}
+  bytes d37111010047ab1400030000800002000200
+  tabs d37111010047ab1400030000800002000200
+end
+
+message completo com amostra
+  contract full
+  state {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  write {"kind":"whole","number":3,"sample":[70002,1474567],"series":7,"alive":60000}
+  bytes d772110100078016000300008000020003006faecd8b070000003c0002000080510100bac0a800960178
+  tabs d772110100078016000300008000020003006faecd8b070000003c0002000080510100bac0a800960178
+end
+
+message só a amostra
+  contract full
+  state {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  write {"kind":"none","number":0,"sample":[4294967295,4294967295]}
+  bytes d2ffffffffffffffff0300008000
+  tabs -
+end
+
+message texto cortado no caractere
+  contract full
+  state {"temperature":27.375,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"aaaaaaaaaaa\u00e9"}
+  write {"kind":"changed","number":9,"changed":["note"]}
+  bytes d102000900800b6161616161616161616161
+  tabs d102000900800b6161616161616161616161
+end
+
+message privado: a amostra sai antes das telas
+  contract private
+  state {"power":1.5,"presence":true,"raw":"00ff10","total":-12.345}
+  write {"kind":"whole","number":10,"sample":[1,0],"series":9}
+  bytes d701000000000000000a000000c03f01030000ff1007000a003fb8dad7090000000a000000c03fc7cfffff
+  tabs d507000a003fb8dad7090000000a000000c03fc7cfffff
+end
+
+message privado, mudança com amostra
+  contract private
+  state {"power":2.5,"presence":true,"raw":"00ff10","total":-12.345}
+  write {"kind":"changed","number":11,"sample":[2,2000],"changed":["power"]}
+  bytes d302000000d00700000a000000204001030000ff1007000b000100002040
+  tabs d107000b000100002040
+end
+
+message todos os tipos nos limites
+  contract types
+  state {"int8":-128,"uint8":255,"int16":-32768,"uint16":65535,"int32":-2147483648,"uint32":4294967295,"f":null,"d":0.25,"dn":null,"d32":2147.483647,"b":"","t":"a\u00e9\u00e9"}
+  write {"kind":"whole","number":0}
+  bytes d5ffff00001f407084000000001e0080ff0080ffff00000080ffffffff0000c07f03000080ffffff7f00000361c3a9
+  tabs d5ffff00001f407084000000001e0080ff0080ffff00000080ffffffff0000c07f03000080ffffff7f00000361c3a9
+end
+
+message arredonda o meio para longe do zero
+  contract types
+  state {"int8":-128,"uint8":255,"int16":-32768,"uint16":65535,"int32":-2147483648,"uint32":4294967295,"f":0.1,"d":-0.25,"dn":99999,"d32":2147.483647,"b":"","t":"a\u00e9\u00e9"}
+  write {"kind":"changed","number":1,"changed":["d","f","dn"]}
+  bytes d1ffff0100c001cdcccc3dfdffff7f
+  tabs d1ffff0100c001cdcccc3dfdffff7f
+end
+
+reader um dia normal
+  contract full
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d10200000020ba
+  expect changed {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d102000000
+  expect same {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d37011010087d612000300ffff0102000100800178
+  expect changed {"temperature":-0.01,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  read d37111010047ab1400030000800002000200
+  expect changed {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+  read d772110100078016000300008000020003006faecd8b070000003c0002000080510100bac0a800960178
+  expect whole {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+end
+
+reader perdeu uma: espera o completo
+  contract full
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d37011010087d612000300ffff0102000100800178
+  expect missed
+  read d37111010047ab1400030000800002000200
+  expect missed
+  read d772110100078016000300008000020003006faecd8b070000003c0002000080510100bac0a800960178
+  expect whole {"temperature":null,"heat.relay":false,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"x"}
+end
+
+reader a perdida aparece no nada mudou
+  contract full
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d102000000
+  expect missed
+end
+
+reader mudança antes de um completo
+  contract full
+  read d10200000020ba
+  expect missed
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d10200000020ba
+  expect changed {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+end
+
+reader mesma versão, outro conteúdo
+  contract full
+  read d50200050082a7a50d010000001e000661c3a7c3a36fc0a80096c38051010000000201b20a
+  expect outdated
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+end
+
+reader versão desconhecida: o que havia deixa de valer
+  contract full
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d50300ffffe1c99283070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect outdated
+  read d10200000020ba
+  expect missed
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d10300000020ba
+  expect refused
+  read d10200000020ba
+  expect changed {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+end
+
+reader estragadas não mudam nada
+  contract full
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect whole {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-61,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a3
+  expect refused
+  read d50200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f00
+  expect refused
+  read 
+  expect refused
+  read df
+  expect refused
+  read d40200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect refused
+  read d90200ffff6faecd8b070000001e00b20a0102000080510100c3c0a800960661c3a7c3a36f
+  expect refused
+  read 7b7d
+  expect refused
+  read d103000000
+  expect refused
+  read d37011010087d612000300ff
+  expect refused
+  read d1020000000409
+  expect refused
+  read d10200000020ba
+  expect changed {"temperature":27.38,"heat.relay":true,"heat.state":"on","heat.wait_s":0,"uptime_s":86400,"wifi_rssi":-70,"ip":"192.168.0.150","note":"a\u00e7\u00e3o"}
+end
+
+reader privado
+  contract private
+  read d507000a003fb8dad7090000000a000000c03fc7cfffff
+  expect whole {"power":1.5,"total":-12.345}
+  read d107000b0004
+  expect refused
+  read d107000b000100002040
+  expect changed {"power":2.5,"total":-12.345}
+end
+
